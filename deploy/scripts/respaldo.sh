@@ -11,7 +11,9 @@ compose() { docker compose --env-file "$ENV_FILE" -f docker-compose.yml "$@"; }
 
 compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$DESTINO/db-$sello.dump.tmp"
 mv "$DESTINO/db-$sello.dump.tmp" "$DESTINO/db-$sello.dump"
-docker run --rm -v redcell_pdfs:/datos:ro -v "$DESTINO":/salida alpine:3 tar czf "/salida/pdfs-$sello.tar.gz" -C /datos .
+# Con tu usuario (no root) y permisos 600: el archivo contiene datos personales de clientes.
+docker run --rm --user "$(id -u):$(id -g)" -v redcell_pdfs:/datos:ro -v "$DESTINO":/salida alpine:3 \
+  sh -c "umask 077 && tar czf /salida/pdfs-$sello.tar.gz -C /datos ." 
 
 find "$DESTINO" -type f \( -name 'db-*.dump' -o -name 'pdfs-*.tar.gz' \) -mtime +14 -delete
 echo "[$(date -u +%FT%TZ)] respaldo correcto: db-$sello.dump pdfs-$sello.tar.gz"

@@ -40,7 +40,14 @@ CHROME_BIN = _resolver_chrome_bin()
 CHROMEDRIVER_BIN = os.getenv("CHROMEDRIVER_BIN", "")
 
 WHATSAPP_URL = "https://web.whatsapp.com"
-QR_CANVAS_SELECTOR = "canvas[aria-label='Scan this QR code to link a device!'], div[data-testid='qrcode'] canvas"
+# WhatsApp cambia su pagina de vez en cuando: se aceptan las variantes conocidas del QR
+# (2026-12: <div data-testid="link-device-qr-code"><canvas aria-label="Scan this QR code to link a device">).
+QR_CANVAS_SELECTOR = (
+    "div[data-testid='link-device-qr-code'] canvas, "
+    "canvas[aria-label^='Scan this QR code'], "
+    "canvas[aria-label='Scan this QR code to link a device!'], "
+    "div[data-testid='qrcode'] canvas"
+)
 CHAT_LIST_SELECTOR = "div[aria-label='Chat list'], div[id='pane-side']"
 MESSAGE_BOX_SELECTOR = "div[contenteditable='true'][data-tab='10'], footer div[contenteditable='true']"
 SEND_BUTTON_SELECTOR = "button[aria-label='Send'], span[data-icon='send']"

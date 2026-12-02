@@ -119,7 +119,7 @@ class PruebasApi(unittest.TestCase):
             os.environ["WHATSAPP_API_KEY"] = anterior
 
     def test_documentacion_y_debug_ocultos(self):
-        for ruta in ("/docs", "/redoc", "/openapi.json", "/debug/html", "/debug/screenshot"):
+        for ruta in ("/docs", "/redoc", "/openapi.json", "/debug/html", "/debug/screenshot"):  # sin ENABLE_DEBUG_ENDPOINTS
             self.assertEqual(llamar(self.app, "GET", ruta, cabeceras=CON_CLAVE)[0], 404, ruta)
 
     def test_debug_solo_si_se_habilita(self):
@@ -127,7 +127,11 @@ class PruebasApi(unittest.TestCase):
         try:
             self.assertEqual(llamar(m.app, "GET", "/debug/screenshot")[0], 401)
             self.assertEqual(llamar(m.app, "GET", "/debug/screenshot", cabeceras=CON_CLAVE)[0], 409)
-            self.assertEqual(llamar(m.app, "GET", "/debug/html", cabeceras=CON_CLAVE)[0], 404)  # eliminado
+            self.assertEqual(llamar(m.app, "GET", "/debug/html")[0], 401)
+            self.assertEqual(llamar(m.app, "GET", "/debug/html", cabeceras=CON_CLAVE)[0], 409)  # sin driver
+            m.client.driver = object()
+            m.client.logged_in = True   # con sesion activa la pagina (chats) no se entrega nunca
+            self.assertEqual(llamar(m.app, "GET", "/debug/html", cabeceras=CON_CLAVE)[0], 409)
         finally:
             cargar_app()
 

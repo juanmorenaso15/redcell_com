@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
 from .whatsapp_client import WhatsAppWebClient
@@ -136,6 +136,17 @@ if os.getenv("ENABLE_DEBUG_ENDPOINTS", "").lower() == "true":
         path = os.path.join(os.path.dirname(QR_PATH), "debug.png")
         client.driver.save_screenshot(path)
         return FileResponse(path, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
+    @protegido.get("/debug/html")
+    def debug_html():
+        """Diagnostico de la pagina de vinculacion (selectores del QR). Solo sin sesion vinculada:
+        con sesion activa la pagina contiene chats y no se entrega."""
+        if client.driver is None:
+            raise HTTPException(status_code=409, detail="El driver no ha sido iniciado")
+        if client.logged_in or client.estado().get("logged_in"):
+            raise HTTPException(status_code=409, detail="Hay una sesion activa: no se entrega la pagina")
+        return PlainTextResponse(client.driver.page_source, headers={"Cache-Control": "no-store"})
 
 
 @protegido.post("/enviar")
