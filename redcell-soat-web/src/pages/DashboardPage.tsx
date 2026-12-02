@@ -209,17 +209,13 @@ export function DashboardPage({ onUnauthorized }: DashboardPageProps) {
           );
         }
       } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : 'Error cargando pólizas';
-        if (msg.includes('401') || msg.includes('403') || msg.toLowerCase().includes('token')) {
-          onUnauthorized();
-        } else {
-          setFeedback(msg);
-        }
+        // Una sesión vencida (401) la cierra el cliente de la API.
+        setFeedback(err instanceof Error ? err.message : 'Error cargando pólizas');
       } finally {
         setLoading(false);
       }
     },
-    [page, search, aseguradoraFilter, tipoVehiculoFilter, vigenciaFilter, onUnauthorized]
+    [page, search, aseguradoraFilter, tipoVehiculoFilter, vigenciaFilter]
   );
 
   const cargarDatosComplementarios = useCallback(async () => {
@@ -361,8 +357,16 @@ export function DashboardPage({ onUnauthorized }: DashboardPageProps) {
     setSesionTick((t) => t + 1);
   };
 
+  const mostrarErrorTarifa = (titulo: string, err: unknown) =>
+    alertasSwal.error(titulo, err instanceof Error ? err.message : undefined);
+
   const handleCreateTarifa = async (nueva: Omit<ConfiguracionTarifa, 'id'>) => {
-    await api.crearTarifa(nueva);
+    try {
+      await api.crearTarifa(nueva);
+    } catch (err: unknown) {
+      await mostrarErrorTarifa('No se pudo crear la tarifa', err);
+      throw err;
+    }
     await alertasSwal.exito(
       'Tarifa creada',
       `"${nueva.nombre}" guardada con valor de ${formatCOP(nueva.valor)}.`
@@ -371,7 +375,12 @@ export function DashboardPage({ onUnauthorized }: DashboardPageProps) {
   };
 
   const handleUpdateTarifa = async (id: number, datos: Partial<ConfiguracionTarifa>) => {
-    await api.actualizarTarifa(id, datos);
+    try {
+      await api.actualizarTarifa(id, datos);
+    } catch (err: unknown) {
+      await mostrarErrorTarifa('No se pudo actualizar la tarifa', err);
+      throw err;
+    }
     await alertasSwal.exito('Tarifa actualizada', 'La configuración de uso de plataforma se guardó.');
     await cargarDatos();
   };
@@ -385,15 +394,31 @@ export function DashboardPage({ onUnauthorized }: DashboardPageProps) {
     );
     if (!confirmado) return;
 
-    await api.eliminarTarifa(id);
+    try {
+      await api.eliminarTarifa(id);
+    } catch (err: unknown) {
+      await mostrarErrorTarifa('No se pudo eliminar la tarifa', err);
+      return;
+    }
     await alertasSwal.exito('Tarifa eliminada', 'La tarifa fue eliminada correctamente.');
     await cargarDatos();
   };
 
   const handleApplyTarifaToPolizas = async (valor: number, soloSinTarifa: boolean) => {
+    // Se vuelve a pedir el catálogo completo: nunca se aplica sobre la página visible ni sobre datos viejos.
+    let catalogo: Poliza[];
+    try {
+      catalogo = await api.listarPolizas();
+    } catch (err: unknown) {
+      await alertasSwal.error(
+        'No se pudo cargar el listado de pólizas',
+        err instanceof Error ? err.message : 'Intenta de nuevo en unos segundos.'
+      );
+      return;
+    }
     const objetivos = soloSinTarifa
-      ? catalogoPolizas.filter((p) => Number(p.usoPlataforma || 0) === 0)
-      : catalogoPolizas;
+      ? catalogo.filter((p) => Number(p.usoPlataforma || 0) === 0)
+      : catalogo;
 
     if (objetivos.length === 0) {
       await alertasSwal.advertencia(
@@ -403,32 +428,26 @@ export function DashboardPage({ onUnauthorized }: DashboardPageProps) {
       return;
     }
 
-    await Promise.all(
-      objetivos.map((p) =>
-        api.actualizarPoliza(p.id, {
-          placa: p.placa,
-          tipoVehiculo: p.tipoVehiculo,
-          marcaLinea: p.marcaLinea,
-          cilindraje: p.cilindraje,
-          aseguradora: p.aseguradora,
-          edadVehiculo: p.edadVehiculo,
-          capacidadToneladas: p.capacidadToneladas,
-          desde: p.desde,
-          hasta: p.hasta,
-          propietario: p.propietario,
-          tipoDocumento: p.tipoDocumento,
-          documento: p.documento,
-          usoPlataforma: valor,
-          telefono: p.telefono ?? '',
-          email: p.email ?? '',
-        })
-      )
-    );
+    // Se envía solo el campo que cambia y en tandas pequeñas (el backend tiene pocas conexiones).
+    let fallidas = 0;
+    for (let i = 0; i < objetivos.length; i += 3) {
+      const resultados = await Promise.allSettled(
+        objetivos.slice(i, i + 3).map((p) => api.actualizarPoliza(p.id, { usoPlataforma: valor }))
+      );
+      fallidas += resultados.filter((r) => r.status === 'rejected').length;
+    }
 
-    await alertasSwal.exito(
-      'Tarifa aplicada',
-      `Uso de plataforma (${formatCOP(valor)}) aplicado a ${objetivos.length} póliza(s).`
-    );
+    if (fallidas > 0) {
+      await alertasSwal.error(
+        'Tarifa aplicada parcialmente',
+        `No se pudieron actualizar ${fallidas} de ${objetivos.length} póliza(s).`
+      );
+    } else {
+      await alertasSwal.exito(
+        'Tarifa aplicada',
+        `Uso de plataforma (${formatCOP(valor)}) aplicado a ${objetivos.length} póliza(s).`
+      );
+    }
     await cargarDatos();
   };
 
@@ -743,6 +762,7 @@ export function DashboardPage({ onUnauthorized }: DashboardPageProps) {
               loadingPerfil={loadingPerfil}
               tarifaActivaValor={tarifaActiva?.valor}
               onSavePerfil={handleSavePerfil}
+              onCerrarSesion={onUnauthorized}
               onIrATarifas={() => setActiveSection('tarifas')}
             />
           ) : (

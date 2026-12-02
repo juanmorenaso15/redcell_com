@@ -4,6 +4,7 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
+import lombok.ToString;
 
 @Data
 public class ActualizarPerfilDTO {
@@ -15,4 +16,9 @@ public class ActualizarPerfilDTO {
     @Email(message = "El formato del correo no es válido")
     @Size(max = 120, message = "El correo no puede superar 120 caracteres")
     private String email;
+
+    /** Obligatoria solo cuando cambia el correo. */
+    @ToString.Exclude
+    @Size(max = 128, message = "La contraseña actual no es válida")
+    private String currentPassword;
 }

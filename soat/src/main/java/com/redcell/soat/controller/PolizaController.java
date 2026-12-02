@@ -1,9 +1,9 @@
 package com.redcell.soat.controller;
 
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 import org.springframework.data.domain.Page;
@@ -12,6 +12,9 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -29,65 +32,53 @@ import com.redcell.soat.dto.NotificacionRequest;
 import com.redcell.soat.dto.PolizaUpdateDTO;
 import com.redcell.soat.entity.HistorialRecordatorioSoat;
 import com.redcell.soat.entity.Poliza;
+import com.redcell.soat.security.Correos;
+import com.redcell.soat.security.LimitadorSolicitudes;
+import com.redcell.soat.security.Roles;
 import com.redcell.soat.services.AlertaRecordatorioService;
 import com.redcell.soat.services.NotificacionSoatService;
 import com.redcell.soat.services.PdfExtractorService;
 import com.redcell.soat.services.PolizaService;
 import com.redcell.soat.services.RecordatorioSoatScheduler;
 
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 
-@Slf4j
 @RestController
 @RequestMapping("/api/polizas")
 @RequiredArgsConstructor
 public class PolizaController {
 
     private static final int DEFAULT_PAGE_SIZE = 10;
+    private static final int MAX_LARGO_BUSQUEDA = 100;
 
     private final PdfExtractorService pdfExtractorService;
     private final PolizaService polizaService;
     private final NotificacionSoatService notificacionSoatService;
     private final RecordatorioSoatScheduler recordatorioSoatScheduler;
     private final AlertaRecordatorioService alertaRecordatorioService;
+    private final LimitadorSolicitudes limitador;
 
     @PostMapping("/upload")
     public ResponseEntity<ApiResponse> subirPdf(@RequestParam("file") MultipartFile file) {
-        try {
-            if (file == null || file.isEmpty()) {
-                return ResponseEntity.badRequest().body(new ApiResponse("El archivo está vacío"));
-            }
-
-            String nombre = file.getOriginalFilename() != null
-                    ? file.getOriginalFilename().toLowerCase(Locale.ROOT)
-                    : "";
-            String contentType = file.getContentType() != null
-                    ? file.getContentType().toLowerCase(Locale.ROOT)
-                    : "";
-
-            if (!nombre.endsWith(".pdf") && !contentType.contains("pdf")) {
-                return ResponseEntity.badRequest().body(new ApiResponse("Solo se permiten archivos en formato PDF"));
-            }
-
-            Poliza poliza = pdfExtractorService.extraerDatosPdf(file);
-
-            if (poliza.getPlaca() == null || poliza.getPlaca().isBlank()) {
-                return ResponseEntity.badRequest().body(new ApiResponse("No se pudo extraer la placa del PDF. Verifica el formato."));
-            }
-
-            Poliza guardada = polizaService.guardarOActualizarPoliza(poliza);
-
-            String avisoTarifa = (guardada.getPrecioSoat() == null)
-                    ? " (Revisa los datos del vehículo para completar el cálculo de tarifa)."
-                    : ". Las pólizas anteriores fueron desactivadas si existían.";
-
-            return ResponseEntity.ok(new ApiResponse("Póliza guardada. Placa: " + guardada.getPlaca() + avisoTarifa));
-
-        } catch (Exception e) {
-            log.error("Error al procesar el PDF", e);
-            return ResponseEntity.badRequest().body(new ApiResponse("Error: " + e.getMessage()));
+        if (file == null || file.isEmpty()) {
+            return ResponseEntity.badRequest().body(new ApiResponse("El archivo está vacío"));
         }
+
+        // El contenido decide: el nombre y el Content-Type los pone el cliente.
+        Poliza poliza = pdfExtractorService.extraerDatosPdf(file);
+
+        if (poliza.getPlaca() == null || poliza.getPlaca().isBlank()) {
+            return ResponseEntity.badRequest().body(new ApiResponse("No se pudo extraer la placa del PDF. Verifica el formato."));
+        }
+
+        Poliza guardada = polizaService.guardarOActualizarPoliza(poliza);
+
+        String avisoTarifa = (guardada.getPrecioSoat() == null)
+                ? " (Revisa los datos del vehículo para completar el cálculo de tarifa)."
+                : ". Las pólizas anteriores fueron desactivadas si existían.";
+
+        return ResponseEntity.ok(new ApiResponse("Póliza guardada. Placa: " + guardada.getPlaca() + avisoTarifa));
     }
 
     /**
@@ -113,8 +104,10 @@ public class PolizaController {
         String propOrden = validarCampoOrden(sortBy);
         Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by(direction, propOrden));
 
+        String busqueda = (q != null && q.length() > MAX_LARGO_BUSQUEDA) ? q.substring(0, MAX_LARGO_BUSQUEDA) : q;
+
         Page<Poliza> resultado = polizaService.buscarPaginado(
-                q, aseguradora, tipoVehiculo, vigencia, soloActivas, pageable
+                busqueda, aseguradora, tipoVehiculo, vigencia, soloActivas, pageable
         );
 
         return ResponseEntity.ok(resultado);
@@ -134,8 +127,11 @@ public class PolizaController {
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<Poliza> actualizar(@PathVariable Long id, @RequestBody PolizaUpdateDTO dto) {
-        Poliza actualizada = polizaService.actualizar(id, dto);
+    public ResponseEntity<Poliza> actualizar(
+            @PathVariable Long id,
+            @Valid @RequestBody PolizaUpdateDTO dto,
+            Authentication auth) {
+        Poliza actualizada = polizaService.actualizar(id, dto, auth.getName());
         return ResponseEntity.ok(actualizada);
     }
 
@@ -171,12 +167,15 @@ public class PolizaController {
     @PostMapping("/{id}/notificar")
     public ResponseEntity<Map<String, Object>> notificarPoliza(
             @PathVariable Long id,
-            @RequestBody(required = false) NotificacionRequest req) {
+            @Valid @RequestBody(required = false) NotificacionRequest req,
+            Authentication auth) {
 
+        limitador.exigir("notificar:" + auth.getName(), 30, Duration.ofMinutes(1));
         Poliza poliza = polizaService.obtenerPorId(id);
 
         String tel = (req != null) ? req.getTelefono() : null;
         String mail = (req != null) ? req.getEmail() : null;
+        exigirDestinoPermitido(auth, poliza, tel, mail);
         boolean sendWs = (req != null) && Boolean.TRUE.equals(req.getWhatsapp());
         boolean sendMail = (req == null) || req.getGmail() == null || req.getGmail();
 
@@ -196,6 +195,7 @@ public class PolizaController {
     }
 
     @PostMapping("/recordatorios/ejecutar")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Map<String, Object>> ejecutarRecordatoriosManual(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fecha,
             @RequestParam(required = false) String tipo,
@@ -203,5 +203,28 @@ public class PolizaController {
 
         Map<String, Object> resultado = recordatorioSoatScheduler.ejecutarRecordatorios(fecha, tipo, ignorarHistorial);
         return ResponseEntity.ok(resultado);
+    }
+
+    /**
+     * El mensaje lleva datos personales del cliente: solo un ADMIN puede enviarlo a un
+     * destino distinto del registrado en la póliza.
+     */
+    private void exigirDestinoPermitido(Authentication auth, Poliza poliza, String telefono, String correo) {
+        boolean esAdmin = auth.getAuthorities().stream()
+                .anyMatch(a -> a.getAuthority().equals("ROLE_" + Roles.ADMIN));
+        if (esAdmin) {
+            return;
+        }
+        boolean otroCorreo = correo != null && !correo.isBlank()
+                && !Correos.normalizar(correo).equals(Correos.normalizar(poliza.getEmail()));
+        boolean otroTelefono = telefono != null && !telefono.isBlank()
+                && !soloDigitos(telefono).equals(soloDigitos(poliza.getTelefono()));
+        if (otroCorreo || otroTelefono) {
+            throw new AccessDeniedException("Destino distinto del registrado en la póliza");
+        }
+    }
+
+    private String soloDigitos(String valor) {
+        return valor == null ? "" : valor.replaceAll("\\D", "");
     }
 }

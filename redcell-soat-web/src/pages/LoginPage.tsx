@@ -122,8 +122,15 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
 
   const handleRestablecerSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    setTouched({ otp: true, newPassword: true, confirm: true });
+    setTouched({ email: true, otp: true, newPassword: true, confirm: true });
 
+    if (!emailValido) {
+      await alertasSwal.advertencia(
+        'Correo no válido',
+        'Ingresa el correo de la cuenta a la que llegó el código.'
+      );
+      return;
+    }
     if (!otpValido) {
       await alertasSwal.advertencia('Código OTP inválido', 'Ingresa el código de 6 dígitos.');
       return;
@@ -145,7 +152,11 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
 
     setLoading(true);
     try {
-      const res = await api.restablecerContrasena(otpToken.trim(), newPassword);
+      const res = await api.restablecerContrasena(
+        email.trim().toLowerCase(),
+        otpToken.trim(),
+        newPassword
+      );
       setPassword('');
       setOtpToken('');
       setNewPassword('');
@@ -325,6 +336,27 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
         {modo === 'restablecer' && (
           <form onSubmit={handleRestablecerSubmit} noValidate className="space-y-4">
             <div>
+              <label className="block text-xs font-semibold text-[#0F172A] mb-1">
+                Correo electrónico de la cuenta
+              </label>
+              <input
+                type="email"
+                autoComplete="username"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                onBlur={() => marcarTocado('email')}
+                placeholder="usuario@redcell.com"
+                className="w-full px-3.5 py-2.5 rounded-lg border text-sm outline-none"
+                style={{
+                  borderColor: errorEmail ? '#DC2626' : emailValido ? '#16A34A' : '#E2E8F0',
+                }}
+              />
+              {errorEmail && (
+                <p className="text-[11px] font-medium text-[#DC2626] mt-1 mb-0">{errorEmail}</p>
+              )}
+            </div>
+
+            <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="block text-xs font-semibold text-[#0F172A]">
                   Código OTP (6 dígitos)
@@ -418,7 +450,9 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
 
             <button
               type="submit"
-              disabled={loading || !otpValido || !passwordEval.esValida || !confirmValido}
+              disabled={
+                loading || !emailValido || !otpValido || !passwordEval.esValida || !confirmValido
+              }
               className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-white font-semibold text-sm cursor-pointer border-0 disabled:opacity-60"
             >
               <KeyRound size={15} />

@@ -16,8 +16,13 @@ RUN mvn clean package -DskipTests
 FROM eclipse-temurin:21-jre
 WORKDIR /app
 
+# La aplicación no necesita privilegios de root
+RUN useradd --system --uid 10001 --no-create-home app
+
 COPY --from=build /app/target/*.jar app.jar
+
+USER app
 
 EXPOSE 8080
 
-ENTRYPOINT ["sh", "-c", "java -Dserver.port=${PORT:-8080} -jar app.jar"]
+ENTRYPOINT ["sh", "-c", "exec java -XX:+ExitOnOutOfMemoryError -Dserver.port=${PORT:-8080} -jar app.jar"]

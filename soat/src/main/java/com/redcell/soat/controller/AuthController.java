@@ -1,5 +1,6 @@
 package com.redcell.soat.controller;
 
+import java.time.Duration;
 import java.util.List;
 
 import org.springframework.http.ResponseEntity;
@@ -23,8 +24,12 @@ import com.redcell.soat.dto.LoginRequestDTO;
 import com.redcell.soat.dto.PerfilResponseDTO;
 import com.redcell.soat.dto.RegisterRequestDTO;
 import com.redcell.soat.dto.ResetPasswordDTO;
+import com.redcell.soat.security.IpCliente;
+import com.redcell.soat.security.LimitadorSolicitudes;
 import com.redcell.soat.services.AuthService;
+import com.redcell.soat.services.RecuperacionContrasenaService;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
@@ -34,9 +39,15 @@ import lombok.RequiredArgsConstructor;
 public class AuthController {
 
     private final AuthService authService;
+    private final RecuperacionContrasenaService recuperacionService;
+    private final LimitadorSolicitudes limitador;
+    private final IpCliente ipCliente;
 
     @PostMapping("/login")
-    public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequestDTO request) {
+    public ResponseEntity<AuthResponse> login(
+            @Valid @RequestBody LoginRequestDTO request,
+            HttpServletRequest http) {
+        limitador.exigir("login-ip:" + ipCliente.resolver(http), 30, Duration.ofMinutes(5));
         String token = authService.login(request.getEmail(), request.getPassword());
         return ResponseEntity.ok(new AuthResponse(token));
     }
@@ -55,14 +66,22 @@ public class AuthController {
     }
 
     @PostMapping("/forgot-password")
-    public ResponseEntity<ApiResponse> forgotPassword(@Valid @RequestBody ForgotPasswordDTO request) {
-        authService.solicitarRecuperacion(request.getEmail());
+    public ResponseEntity<ApiResponse> forgotPassword(
+            @Valid @RequestBody ForgotPasswordDTO request,
+            HttpServletRequest http) {
+        String ip = ipCliente.resolver(http);
+        limitador.exigir("otp-ip:" + ip, 10, Duration.ofMinutes(15));
+        recuperacionService.solicitar(request.getEmail(), ip);
         return ResponseEntity.ok(new ApiResponse("Si el correo está registrado, recibirás un código."));
     }
 
     @PostMapping("/reset-password")
-    public ResponseEntity<ApiResponse> resetPassword(@Valid @RequestBody ResetPasswordDTO request) {
-        authService.cambiarContrasenaConToken(request.getToken(), request.getNewPassword());
+    public ResponseEntity<ApiResponse> resetPassword(
+            @Valid @RequestBody ResetPasswordDTO request,
+            HttpServletRequest http) {
+        String ip = ipCliente.resolver(http);
+        limitador.exigir("reset-ip:" + ip, 20, Duration.ofMinutes(15));
+        recuperacionService.restablecer(request.getEmail(), ip, request.getToken(), request.getNewPassword());
         return ResponseEntity.ok(new ApiResponse("Contraseña actualizada exitosamente"));
     }
 

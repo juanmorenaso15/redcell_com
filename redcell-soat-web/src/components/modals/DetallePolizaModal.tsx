@@ -128,7 +128,8 @@ export function construirEnlaceWhatsappDirecto(
   telefono: string | null | undefined,
   mensaje: string
 ): string | null {
-  if (!telefono) return null;
+  // Un número oculto ("*****1234") apuntaría a un destinatario equivocado.
+  if (!telefono || /[*#X]/i.test(telefono)) return null;
   let digits = telefono.replace(/\D/g, '');
   if (!digits) return null;
   if (digits.length === 10 && digits.startsWith('3')) {

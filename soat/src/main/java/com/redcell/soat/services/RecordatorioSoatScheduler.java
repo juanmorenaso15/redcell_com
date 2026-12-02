@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 
 import com.redcell.soat.entity.HistorialRecordatorioSoat;
 import com.redcell.soat.entity.Poliza;
+import com.redcell.soat.exception.NegocioException;
 import com.redcell.soat.repository.HistorialRecordatorioSoatRepository;
 import com.redcell.soat.repository.PolizaRepository;
 
@@ -44,6 +45,11 @@ public class RecordatorioSoatScheduler {
         String tipoNormalizado = (tipoForzado != null && !tipoForzado.isBlank())
                 ? tipoForzado.trim().toUpperCase()
                 : null;
+
+        // Un tipo inventado se saltaría el historial y reenviaría correos a todos los clientes.
+        if (tipoNormalizado != null && etiquetaParaMensaje(tipoNormalizado).isEmpty()) {
+            throw new NegocioException("Tipo de recordatorio inválido (usa MES_1, DIAS_5, DIA_1 u HOY)");
+        }
 
         log.info("Evaluando recordatorios SOAT (email automático) -> fechaBase={}, tipoForzado={}, ignorarHistorial={}",
                 fechaBase, tipoNormalizado, ignorarHistorial);

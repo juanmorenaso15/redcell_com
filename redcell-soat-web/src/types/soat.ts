@@ -72,6 +72,8 @@ export interface PerfilUsuario {
 export interface ActualizarPerfilDTO {
   username: string;
   email: string;
+  /** Solo se envía al cambiar el correo. */
+  currentPassword?: string;
 }
 
 export interface RegistroUsuarioDTO {

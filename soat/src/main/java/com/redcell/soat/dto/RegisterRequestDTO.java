@@ -5,6 +5,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
+import lombok.ToString;
 
 @Data
 public class RegisterRequestDTO {
@@ -19,12 +20,10 @@ public class RegisterRequestDTO {
     @Pattern(regexp = "^[a-zA-Z0-9._-]{4,20}$", message = "El usuario solo puede contener letras, números, punto, guion o guion bajo")
     private String username;
 
+    @ToString.Exclude
     @NotBlank(message = "La contraseña es obligatoria")
     @Size(min = 8, max = 64, message = "La contraseña debe tener entre 8 y 64 caracteres")
-    @Pattern(
-        regexp = "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[@$!%*?&])[A-Za-z\\d@$!%*?&]{8,64}$",
-        message = "La contraseña debe contener al menos una mayúscula, una minúscula, un número y un carácter especial (@$!%*?&)"
-    )
+    @Pattern(regexp = PasswordPolicy.REGEX, message = PasswordPolicy.MENSAJE)
     private String password;
 
     @NotBlank(message = "El rol es obligatorio")

@@ -8,6 +8,13 @@ import type {
   RegistroUsuarioDTO,
   UsuarioSistema,
 } from '../types/soat';
+import {
+  cerrarSesionLocal,
+  EVENTO_SESION_EXPIRADA,
+  guardarSesion,
+  PERFIL_KEY,
+  TOKEN_KEY,
+} from '../utils/auth';
 
 export interface PageResponse<T> {
   content: T[];
@@ -34,18 +41,36 @@ export interface ListarPolizasParams {
 
 const API_URL = import.meta.env.VITE_API_URL || 'https://redcell-soat-api.onrender.com';
 
+// Cabeceras de los endpoints públicos (login y recuperación): nunca llevan token.
+const JSON_HEADERS: HeadersInit = { 'Content-Type': 'application/json' };
+
 function getHeaders(isJson = true): HeadersInit {
-  const token = localStorage.getItem('redcell_token');
+  const token = localStorage.getItem(TOKEN_KEY);
   const headers: Record<string, string> = {};
   if (isJson) headers['Content-Type'] = 'application/json';
   if (token) headers['Authorization'] = `Bearer ${token}`;
   return headers;
 }
 
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
 async function handleResponse<T>(res: Response): Promise<T> {
   if (!res.ok) {
     const err = await res.json().catch(() => ({ message: 'Error en la solicitud' }));
-    throw new Error(err.message || `Error HTTP ${res.status}`);
+    // 401 = token vencido, revocado o usuario desactivado: se cierra la sesión en toda la app.
+    if (res.status === 401 && localStorage.getItem(TOKEN_KEY)) {
+      cerrarSesionLocal();
+      window.dispatchEvent(new Event(EVENTO_SESION_EXPIRADA));
+    }
+    throw new ApiError(err.message || `Error HTTP ${res.status}`, res.status);
   }
   return res.json();
 }
@@ -53,39 +78,37 @@ async function handleResponse<T>(res: Response): Promise<T> {
 export const api = {
   // Auth
   login: async (email: string, password: string): Promise<string> => {
+    cerrarSesionLocal();
     const res = await fetch(`${API_URL}/api/auth/login`, {
       method: 'POST',
-      headers: getHeaders(true),
+      headers: JSON_HEADERS,
       body: JSON.stringify({ email, password }),
     });
     const data = await handleResponse<{ token: string }>(res);
-    localStorage.setItem('redcell_token', data.token);
-    localStorage.removeItem('redcell_perfil');
+    guardarSesion(data.token);
     return data.token;
   },
 
-  logout: () => {
-    localStorage.removeItem('redcell_token');
-    localStorage.removeItem('redcell_perfil');
-  },
+  logout: cerrarSesionLocal,
 
   solicitarRecuperacion: async (email: string): Promise<{ message: string }> => {
     const res = await fetch(`${API_URL}/api/auth/forgot-password`, {
       method: 'POST',
-      headers: getHeaders(true),
+      headers: JSON_HEADERS,
       body: JSON.stringify({ email }),
     });
     return handleResponse<{ message: string }>(res);
   },
 
   restablecerContrasena: async (
+    email: string,
     token: string,
     newPassword: string
   ): Promise<{ message: string }> => {
     const res = await fetch(`${API_URL}/api/auth/reset-password`, {
       method: 'POST',
-      headers: getHeaders(true),
-      body: JSON.stringify({ token, newPassword }),
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ email, token, newPassword }),
     });
     return handleResponse<{ message: string }>(res);
   },
@@ -95,7 +118,7 @@ export const api = {
       headers: getHeaders(false),
     });
     const perfil = await handleResponse<PerfilUsuario>(res);
-    localStorage.setItem('redcell_perfil', JSON.stringify(perfil));
+    localStorage.setItem(PERFIL_KEY, JSON.stringify(perfil));
     return perfil;
   },
 
@@ -106,7 +129,7 @@ export const api = {
       body: JSON.stringify(dto),
     });
     const perfil = await handleResponse<PerfilUsuario>(res);
-    localStorage.setItem('redcell_perfil', JSON.stringify(perfil));
+    localStorage.setItem(PERFIL_KEY, JSON.stringify(perfil));
     return perfil;
   },
 
@@ -140,12 +163,14 @@ export const api = {
     return handleResponse<PageResponse<Poliza>>(res);
   },
 
+  // Catálogo completo de pólizas activas (el backend entrega máximo 100 por página).
   listarPolizas: async (): Promise<Poliza[]> => {
-    const res = await fetch(`${API_URL}/api/polizas?page=0&size=10`, {
-      headers: getHeaders(false),
-    });
-    const pageData = await handleResponse<PageResponse<Poliza>>(res);
-    return pageData.content;
+    const todas: Poliza[] = [];
+    for (let page = 0; ; page++) {
+      const pagina = await api.listarPolizasPaginadas({ page, size: 100, soloActivas: true });
+      todas.push(...pagina.content);
+      if (pagina.last || pagina.content.length === 0) return todas;
+    }
   },
 
   subirPdf: async (file: File): Promise<{ message: string }> => {

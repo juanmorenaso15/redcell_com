@@ -34,8 +34,8 @@ export function evaluarPassword(password: string) {
     },
     {
       id: 'space',
-      label: 'Sin espacios',
-      ok: password.length > 0 && !/\s/.test(password),
+      label: 'Sin espacios ni tildes',
+      ok: /^[\x21-\x7E]+$/.test(password),
     },
   ];
 

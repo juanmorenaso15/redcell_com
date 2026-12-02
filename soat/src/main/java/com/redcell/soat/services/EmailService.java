@@ -15,9 +15,11 @@ import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.web.util.HtmlUtils;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.redcell.soat.entity.Poliza;
+import com.redcell.soat.security.Correos;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -225,13 +227,13 @@ public class EmailService {
                         </body>
                         </html>
                         """,
-                username, token);
+                escapar(username), token);
 
         boolean enviado = enviarHtmlPorApi(destino, "Restablecimiento de contraseña - RedCell SOAT", htmlContent);
         if (!enviado) {
             throw new RuntimeException("No se pudo enviar el email de recuperación");
         }
-        log.info("Email de recuperación enviado exitosamente a: {}", destino);
+        log.info("Email de recuperación enviado exitosamente a: {}", Correos.enmascarar(destino));
     }
 
     public boolean enviarRecordatorioSoat(String destino, Poliza poliza, String mensajePlano) {
@@ -446,12 +448,12 @@ public class EmailService {
                         </body>
                         </html>
                         """,
-                propietario,
-                poliza.getPlaca() != null ? poliza.getPlaca() : "-",
-                vehiculo,
-                documento,
-                poliza.getAseguradora() != null ? poliza.getAseguradora() : "-",
-                vigencia,
+                escapar(propietario),
+                escapar(poliza.getPlaca() != null ? poliza.getPlaca() : "-"),
+                escapar(vehiculo),
+                escapar(documento),
+                escapar(poliza.getAseguradora() != null ? poliza.getAseguradora() : "-"),
+                escapar(vigencia),
                 df.format(valorSoat),
                 df.format(usoPlataforma),
                 df.format(totalPagar)
@@ -460,14 +462,20 @@ public class EmailService {
         String subject = "Información de tu SOAT - Placa " + (poliza.getPlaca() != null ? poliza.getPlaca() : "") + " | RedCell SOAT";
         boolean ok = enviarHtmlPorApi(destino, subject, htmlContent);
         if (ok) {
-            log.info("Correo SOAT enviado a {} para placa {}", destino, poliza.getPlaca());
+            log.info("Correo SOAT enviado a {} para placa {}", Correos.enmascarar(destino), poliza.getPlaca());
         }
         return ok;
     }
 
+    /** Todo dato que venga de la base o del usuario se escapa antes de insertarlo en el HTML. */
+    private static String escapar(String valor) {
+        return valor == null ? "" : HtmlUtils.htmlEscape(valor, "UTF-8");
+    }
+
     private boolean enviarHtmlPorApi(String destino, String subject, String htmlContent) {
         if (resendApiKey == null || resendApiKey.isBlank()) {
-            log.error("RESEND_API_KEY no está configurada; no se puede enviar correo a {}", destino);
+            log.error("RESEND_API_KEY no está configurada; no se puede enviar correo a {}",
+                    Correos.enmascarar(destino));
             return false;
         }
 
@@ -493,13 +501,14 @@ public class EmailService {
                 return true;
             }
 
-            log.error("Error API correo ({}) enviando a {}: {}", response.statusCode(), destino, response.body());
+            log.error("Error API correo ({}) enviando a {}: {}", response.statusCode(),
+                    Correos.enmascarar(destino), response.body());
             return false;
         } catch (IOException | InterruptedException | RuntimeException e) {
             if (e instanceof InterruptedException) {
                 Thread.currentThread().interrupt();
             }
-            log.error("Error enviando correo SOAT a {}: {}", destino, e.getMessage());
+            log.error("Error enviando correo a {}: {}", Correos.enmascarar(destino), e.getMessage());
             return false;
         }
     }

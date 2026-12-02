@@ -65,6 +65,11 @@ const initialForm: FormState = {
   email: '',
 };
 
+/** Algunos PDF traen el teléfono oculto, por ejemplo "*******1234". */
+function esTelefonoEnmascarado(telefono: string | null | undefined): boolean {
+  return /[*#X]/i.test(telefono ?? '');
+}
+
 function clampNumero(raw: string, min: number, max: number, allowDecimal = false): number {
   const num = Number(raw);
   if (!Number.isFinite(num)) return min;
@@ -96,7 +101,9 @@ export function EditarPolizaModal({ poliza, onClose, onSave }: EditarPolizaModal
         usoPlataforma: String(
           clampNumero(String(poliza.usoPlataforma ?? 15000), 0, LIMITES.usoPlataformaMax)
         ),
-        telefono: (poliza.telefono ?? '').replace(/\D/g, '').slice(0, LIMITES.telefonoMax),
+        telefono: esTelefonoEnmascarado(poliza.telefono)
+          ? ''
+          : (poliza.telefono ?? '').replace(/\D/g, '').slice(0, LIMITES.telefonoMax),
         email: (poliza.email ?? '').slice(0, LIMITES.emailMax),
       });
     }
@@ -199,7 +206,11 @@ export function EditarPolizaModal({ poliza, onClose, onSave }: EditarPolizaModal
         tipoDocumento: form.tipoDocumento.trim().toUpperCase().slice(0, LIMITES.tipoDocMax),
         documento: clampNumero(form.documento, 0, LIMITES.documentoMax),
         usoPlataforma: usoNormalizado,
-        telefono: form.telefono.replace(/\D/g, '').slice(0, LIMITES.telefonoMax),
+        // Si el teléfono estaba oculto y no se escribió otro, se conserva el guardado.
+        telefono:
+          esTelefonoEnmascarado(poliza.telefono) && !form.telefono
+            ? undefined
+            : form.telefono.replace(/\D/g, '').slice(0, LIMITES.telefonoMax),
         email: form.email.trim().toLowerCase().slice(0, LIMITES.emailMax),
       };
       await onSave(poliza.id, dto);
@@ -450,7 +461,11 @@ export function EditarPolizaModal({ poliza, onClose, onSave }: EditarPolizaModal
                 onChange={(e) =>
                   setField('telefono', e.target.value.replace(/\D/g, '').slice(0, LIMITES.telefonoMax))
                 }
-                placeholder="3117034142"
+                placeholder={
+                  esTelefonoEnmascarado(poliza.telefono)
+                    ? `Oculto en el PDF: ${poliza.telefono}`
+                    : '3117034142'
+                }
                 className="w-full px-3 py-2 rounded-lg border border-[#E2E8F0] text-sm"
               />
             </div>

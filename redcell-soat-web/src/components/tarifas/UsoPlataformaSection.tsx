@@ -61,6 +61,8 @@ export function UsoPlataformaSection({
       });
       setNombre(`Uso Plataforma ${new Date().getFullYear()}`);
       setValor('15000');
+    } catch {
+      // El error ya se mostró; se conservan los datos escritos.
     } finally {
       setSubmitting(false);
     }
@@ -81,6 +83,8 @@ export function UsoPlataformaSection({
         valor: acotarTarifa(editValor),
       });
       setEditingId(null);
+    } catch {
+      // El error ya se mostró; la fila sigue en edición.
     } finally {
       setSubmitting(false);
     }
@@ -292,7 +296,10 @@ export function UsoPlataformaSection({
                           {!t.activo && t.id && (
                             <button
                               type="button"
-                              onClick={() => onUpdateTarifa(t.id!, { activo: true })}
+                              onClick={() => {
+                                // El error ya se muestra al usuario.
+                                onUpdateTarifa(t.id!, { activo: true }).catch(() => {});
+                              }}
                               className="px-2.5 py-1.5 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F1F5F9] text-xs font-semibold text-[#0F172A] cursor-pointer"
                             >
                               Activar

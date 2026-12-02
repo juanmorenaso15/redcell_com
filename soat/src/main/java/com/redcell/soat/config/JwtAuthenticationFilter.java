@@ -12,6 +12,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import com.redcell.soat.entity.User;
 import com.redcell.soat.repository.UserRepository;
+import com.redcell.soat.security.Roles;
 import com.redcell.soat.services.JwtService;
 
 import io.jsonwebtoken.Claims;
@@ -36,44 +37,34 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
         final String authHeader = request.getHeader("Authorization");
 
-        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-            filterChain.doFilter(request, response);
-            return;
-        }
-
-        final String jwt = authHeader.substring(7).trim();
-        if (jwt.isEmpty()) {
-            filterChain.doFilter(request, response);
-            return;
-        }
-
-        try {
-            if (jwtService.isTokenValid(jwt) && SecurityContextHolder.getContext().getAuthentication() == null) {
-                Claims claims = jwtService.extractAllClaims(jwt);
-                Long userId = claims.get("userId", Long.class);
-                String rolClaim = claims.get("rol", String.class);
-
-                if (userId != null) {
-                    User user = userRepository.findById(userId).orElse(null);
-                    if (user != null && Boolean.TRUE.equals(user.getEstado())) {
-                        String rolEfectivo = (user.getRol() != null && !user.getRol().isBlank())
-                                ? user.getRol().trim().toUpperCase()
-                                : (rolClaim != null ? rolClaim.trim().toUpperCase() : "OPERADOR");
-
-                        String authorityName = rolEfectivo.startsWith("ROLE_") ? rolEfectivo : "ROLE_" + rolEfectivo;
-                        List<SimpleGrantedAuthority> authorities = List.of(new SimpleGrantedAuthority(authorityName));
-
-                        UsernamePasswordAuthenticationToken authToken =
-                                new UsernamePasswordAuthenticationToken(user.getEmail(), null, authorities);
-                        authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
-                        SecurityContextHolder.getContext().setAuthentication(authToken);
-                    }
-                }
-            }
-        } catch (Exception ignored) {
-            SecurityContextHolder.clearContext();
+        if (authHeader != null && authHeader.startsWith("Bearer ")
+                && SecurityContextHolder.getContext().getAuthentication() == null) {
+            jwtService.leerClaims(authHeader.substring(7).trim())
+                    .ifPresent(claims -> autenticar(claims, request));
         }
 
         filterChain.doFilter(request, response);
+    }
+
+    /**
+     * El estado, el rol y la contraseña se comprueban contra la base en cada petición; el rol
+     * que viaja en el token nunca concede permisos. Un fallo de la base no se disfraza de 401.
+     */
+    private void autenticar(Claims claims, HttpServletRequest request) {
+        if (!(claims.get("userId") instanceof Number userId)) {
+            return;
+        }
+        User user = userRepository.findById(userId.longValue()).orElse(null);
+        if (user == null
+                || !Boolean.TRUE.equals(user.getEstado())
+                || !jwtService.correspondeACredencialVigente(claims, user)) {
+            return;
+        }
+        Roles.normalizar(user.getRol()).ifPresent(rol -> {
+            UsernamePasswordAuthenticationToken authToken = new UsernamePasswordAuthenticationToken(
+                    user.getEmail(), null, List.of(new SimpleGrantedAuthority("ROLE_" + rol)));
+            authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+            SecurityContextHolder.getContext().setAuthentication(authToken);
+        });
     }
 }

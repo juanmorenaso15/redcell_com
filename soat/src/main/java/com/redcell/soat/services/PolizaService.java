@@ -6,6 +6,7 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -16,8 +17,12 @@ import org.springframework.transaction.annotation.Transactional;
 import com.redcell.soat.dto.PolizaUpdateDTO;
 import com.redcell.soat.entity.ConfiguracionTarifa;
 import com.redcell.soat.entity.Poliza;
+import com.redcell.soat.exception.NegocioException;
+import com.redcell.soat.security.Correos;
 import com.redcell.soat.repository.ConfiguracionTarifaRepository;
 import com.redcell.soat.repository.PolizaRepository;
+
+import org.hibernate.query.criteria.JpaExpression;
 
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
@@ -29,6 +34,7 @@ import lombok.extern.slf4j.Slf4j;
 public class PolizaService {
 
     private static final ZoneId ZONA_COLOMBIA = ZoneId.of("America/Bogota");
+    private static final Pattern FORMATO_CORREO = Pattern.compile("^[^\\s@<>]+@[^\\s@<>]+\\.[^\\s@<>]{2,}$");
 
     private final PolizaRepository polizaRepository;
     private final CalculadoraSoatService calculadoraSoatService;
@@ -61,8 +67,9 @@ public class PolizaService {
                 Predicate porPropietario = cb.like(cb.lower(cb.coalesce(root.get("propietario"), "")), patron);
                 Predicate porMarcaLinea = cb.like(cb.lower(cb.coalesce(root.get("marcaLinea"), "")), patron);
                 Predicate porAseguradora = cb.like(cb.lower(cb.coalesce(root.get("aseguradora"), "")), patron);
+                // as(String.class) ya no genera CAST con Hibernate 6.6 y PostgreSQL no tiene lower(bigint).
                 Predicate porDocumento = cb.like(
-                        cb.lower(root.get("documento").as(String.class)),
+                        ((JpaExpression<?>) root.get("documento")).cast(String.class),
                         patron
                 );
                 predicates.add(cb.or(porPlaca, porPropietario, porMarcaLinea, porAseguradora, porDocumento));
@@ -123,7 +130,7 @@ public class PolizaService {
 
     public Poliza obtenerPorId(Long id) {
         return polizaRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Póliza no encontrada con el ID proporcionado."));
+                .orElseThrow(() -> new NegocioException("Póliza no encontrada con el ID proporcionado."));
     }
 
     @Transactional
@@ -162,8 +169,9 @@ public class PolizaService {
     }
 
     @Transactional
-    public Poliza actualizar(Long id, PolizaUpdateDTO dto) {
+    public Poliza actualizar(Long id, PolizaUpdateDTO dto, String actor) {
         Poliza poliza = obtenerPorId(id);
+        registrarCambioDeContacto(poliza, dto, actor);
 
         if (dto.getTipoVehiculo() != null) poliza.setTipoVehiculo(dto.getTipoVehiculo());
         if (dto.getPlaca() != null) poliza.setPlaca(dto.getPlaca());
@@ -179,7 +187,10 @@ public class PolizaService {
         if (dto.getEdadVehiculo() != null) poliza.setEdadVehiculo(Math.max(dto.getEdadVehiculo(), 0));
         if (dto.getCapacidadToneladas() != null) poliza.setCapacidadToneladas(dto.getCapacidadToneladas());
         if (dto.getTelefono() != null) poliza.setTelefono(dto.getTelefono());
-        if (dto.getEmail() != null) poliza.setEmail(dto.getEmail());
+        if (dto.getEmail() != null) {
+            validarCorreoNuevo(dto.getEmail(), poliza.getEmail());
+            poliza.setEmail(dto.getEmail());
+        }
 
         if (dto.getUsoPlataforma() != null) {
             poliza.setUsoPlataforma(dto.getUsoPlataforma().max(BigDecimal.ZERO));
@@ -211,6 +222,24 @@ public class PolizaService {
         }
 
         return polizaRepository.save(poliza);
+    }
+
+    /** El correo y el teléfono son el destino de los avisos: queda constancia de quién los cambia. */
+    private void registrarCambioDeContacto(Poliza poliza, PolizaUpdateDTO dto, String actor) {
+        boolean correo = dto.getEmail() != null && !dto.getEmail().equals(poliza.getEmail());
+        boolean telefono = dto.getTelefono() != null && !dto.getTelefono().equals(poliza.getTelefono());
+        if (correo || telefono) {
+            log.info("Contacto de la póliza {} modificado por {} (correo: {} -> {}, teléfono cambiado: {})",
+                    poliza.getId(), Correos.enmascarar(actor),
+                    Correos.enmascarar(poliza.getEmail()), Correos.enmascarar(dto.getEmail()), telefono);
+        }
+    }
+
+    /** Solo se valida al cambiarlo, para no bloquear la edición de registros antiguos. */
+    private void validarCorreoNuevo(String nuevo, String actual) {
+        if (!nuevo.isBlank() && !nuevo.equals(actual) && !FORMATO_CORREO.matcher(nuevo).matches()) {
+            throw new NegocioException("El formato del correo no es válido");
+        }
     }
 
     @Transactional

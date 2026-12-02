@@ -12,10 +12,11 @@ interface ConfiguracionSectionProps {
   tarifaActivaValor?: number;
   onSavePerfil: (dto: ActualizarPerfilDTO) => Promise<void>;
   onIrATarifas: () => void;
+  onCerrarSesion: () => void;
 }
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-const USERNAME_REGEX = /^[a-zA-Z0-9._-]{3,30}$/;
+const USERNAME_REGEX = /^[a-zA-Z0-9._-]{4,20}$/;
 
 const inputBaseStyle = {
   height: '2.5rem',
@@ -28,14 +29,16 @@ export function ConfiguracionSection({
   tarifaActivaValor,
   onSavePerfil,
   onIrATarifas,
+  onCerrarSesion,
 }: ConfiguracionSectionProps) {
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
+  const [passwordActual, setPasswordActual] = useState('');
   const [saving, setSaving] = useState(false);
   const [touchedPerfil, setTouchedPerfil] = useState<Record<string, boolean>>({});
 
-  // Estado para cambiar contraseña vía OTP
-  const [correoOtp, setCorreoOtp] = useState('');
+  // Estado para cambiar contraseña vía OTP (el código siempre va al correo de la cuenta)
+  const correoOtp = perfil?.email ?? '';
   const [otpEnviado, setOtpEnviado] = useState(false);
   const [otpToken, setOtpToken] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -49,16 +52,17 @@ export function ConfiguracionSection({
     if (perfil) {
       setUsername(perfil.username ?? '');
       setEmail(perfil.email ?? '');
-      setCorreoOtp((prev) => prev || perfil.email || '');
     }
   }, [perfil]);
 
   const usernameValido = USERNAME_REGEX.test(username.trim());
   const emailValido = EMAIL_REGEX.test(email.trim());
+  const cambiaCorreo =
+    Boolean(perfil) && email.trim().toLowerCase() !== (perfil?.email ?? '').toLowerCase();
 
   const errorUsername =
     touchedPerfil.username && !usernameValido
-      ? 'Entre 3 y 30 caracteres (letras, números, punto, guion o guion bajo).'
+      ? 'Entre 4 y 20 caracteres (letras, números, punto, guion o guion bajo).'
       : null;
 
   const errorEmail =
@@ -79,14 +83,22 @@ export function ConfiguracionSection({
       );
       return;
     }
+    if (cambiaCorreo && !passwordActual) {
+      await alertasSwal.advertencia(
+        'Confirma tu identidad',
+        'Para cambiar el correo debes ingresar tu contraseña actual.'
+      );
+      return;
+    }
 
     setSaving(true);
     try {
       await onSavePerfil({
         username: username.trim(),
         email: email.trim().toLowerCase(),
+        currentPassword: cambiaCorreo ? passwordActual : undefined,
       });
-      setCorreoOtp(email.trim().toLowerCase());
+      setPasswordActual('');
       await alertasSwal.exito('Perfil actualizado', 'Los datos de tu cuenta se guardaron correctamente.');
     } catch (err: unknown) {
       await alertasSwal.error(
@@ -99,11 +111,11 @@ export function ConfiguracionSection({
   };
 
   const handleSolicitarOtpCambio = async () => {
-    const destino = (correoOtp || perfil?.email || '').trim().toLowerCase();
+    const destino = correoOtp.trim().toLowerCase();
     if (!EMAIL_REGEX.test(destino)) {
       await alertasSwal.advertencia(
-        'Correo no válido',
-        'Ingresa un correo electrónico registrado para enviar el código OTP.'
+        'Perfil sin correo',
+        'No se pudo leer el correo de tu cuenta. Recarga la página e intenta de nuevo.'
       );
       return;
     }
@@ -151,7 +163,7 @@ export function ConfiguracionSection({
 
     setCambiandoPass(true);
     try {
-      const res = await api.restablecerContrasena(otpToken.trim(), newPassword);
+      await api.restablecerContrasena(correoOtp.trim().toLowerCase(), otpToken.trim(), newPassword);
       setOtpToken('');
       setNewPassword('');
       setConfirmPassword('');
@@ -159,8 +171,9 @@ export function ConfiguracionSection({
       setTouchedPass({});
       await alertasSwal.exito(
         'Contraseña actualizada',
-        res.message || 'Tu contraseña se cambió exitosamente.'
+        'Por seguridad se cerró tu sesión. Ingresa con la nueva contraseña.'
       );
+      onCerrarSesion();
     } catch (err: unknown) {
       await alertasSwal.error(
         'No se pudo cambiar la contraseña',
@@ -221,7 +234,7 @@ export function ConfiguracionSection({
                     </label>
                     <input
                       type="text"
-                      maxLength={30}
+                      maxLength={20}
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
                       onBlur={() => setTouchedPerfil((p) => ({ ...p, username: true }))}
@@ -263,10 +276,27 @@ export function ConfiguracionSection({
                   </div>
                 </div>
 
+                {cambiaCorreo && (
+                  <div>
+                    <label className="block text-xs font-semibold mb-1">
+                      Contraseña actual (requerida para cambiar el correo)
+                    </label>
+                    <input
+                      type="password"
+                      autoComplete="current-password"
+                      maxLength={128}
+                      value={passwordActual}
+                      onChange={(e) => setPasswordActual(e.target.value)}
+                      style={inputBaseStyle}
+                      className="w-full px-3 rounded-lg border border-[#E2E8F0] text-sm outline-none"
+                    />
+                  </div>
+                )}
+
                 <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="text-[#64748B]">Rol asignado en el sistema</span>
                   <span className="px-2.5 py-0.5 rounded-full font-semibold bg-[#F1F5F9] text-[#0F172A]">
-                    {perfil?.rol || 'ADMIN'}
+                    {perfil?.rol || '—'}
                   </span>
                 </div>
 
@@ -305,10 +335,10 @@ export function ConfiguracionSection({
                   type="email"
                   maxLength={120}
                   value={correoOtp}
-                  onChange={(e) => setCorreoOtp(e.target.value)}
+                  readOnly
                   placeholder="usuario@redcell.com"
                   style={inputBaseStyle}
-                  className="w-full px-3 rounded-lg border border-[#E2E8F0] text-sm outline-none bg-white"
+                  className="w-full px-3 rounded-lg border border-[#E2E8F0] text-sm outline-none bg-[#F8FAFC] text-[#64748B]"
                 />
               </div>
 
@@ -425,7 +455,7 @@ export function ConfiguracionSection({
         <div className="bg-white border border-[#E2E8F0] rounded-xl p-6 space-y-4">
           <h3 className="text-base font-bold m-0 font-headline">Seguridad y sesión</h3>
           <p className="text-xs text-[#64748B] m-0">
-            Si modificas tu nombre de usuario, te recomendamos volver a iniciar sesión para refrescar el token JWT con el nuevo identificador.
+            Para cambiar el correo se pide tu contraseña actual. Al cambiar la contraseña se cierran todas las sesiones abiertas.
           </p>
           <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-1 text-xs">
             <div className="font-semibold text-[#0F172A] inline-flex items-center gap-1.5">
@@ -433,7 +463,7 @@ export function ConfiguracionSection({
               Requisitos de contraseña
             </div>
             <p className="text-[#64748B] m-0">
-              Mínimo 8 caracteres (máx. 64), incluyendo mayúscula, minúscula, número y un carácter especial (@$!%*?&), sin espacios.
+              Mínimo 8 caracteres (máx. 64), incluyendo mayúscula, minúscula, número y un carácter especial (@$!%*?&), sin espacios ni tildes.
             </p>
           </div>
         </div>

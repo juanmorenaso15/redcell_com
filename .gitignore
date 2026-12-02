@@ -6,6 +6,17 @@
 .env.*
 !.env.example
 
+# Llaves SSH y certificados (nunca al repositorio)
+ssh-key-*
+*.key
+*.key.pub
+*.pem
+id_rsa*
+id_ed25519*
+
+# Dependencias de Node
+node_modules/
+
 # ==========================================
 # WHATSAPP CONFIG / PERFIL DE CHROME (CRÍTICO)
 # ==========================================

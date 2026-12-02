@@ -12,11 +12,13 @@ const baseSwal = Swal.mixin({
   },
 });
 
+// Usar siempre `titleText` y `text`: SweetAlert2 interpreta `title` y `html` como HTML
+// y los mensajes incluyen datos de la base (placa, usuario, correo).
 export const alertasSwal = {
   exito: (titulo: string, texto?: string) =>
     baseSwal.fire({
       icon: 'success',
-      title: titulo,
+      titleText: titulo,
       text: texto,
       confirmButtonColor: '#16A34A',
       timer: 2600,
@@ -26,7 +28,7 @@ export const alertasSwal = {
   error: (titulo: string, texto?: string) =>
     baseSwal.fire({
       icon: 'error',
-      title: titulo,
+      titleText: titulo,
       text: texto || 'Ocurrió un error inesperado.',
       confirmButtonColor: '#DC2626',
     }),
@@ -34,7 +36,7 @@ export const alertasSwal = {
   advertencia: (titulo: string, texto?: string) =>
     baseSwal.fire({
       icon: 'warning',
-      title: titulo,
+      titleText: titulo,
       text: texto,
       confirmButtonColor: '#D97706',
     }),
@@ -47,7 +49,7 @@ export const alertasSwal = {
   ): Promise<boolean> => {
     const res = await baseSwal.fire({
       icon: peligroso ? 'warning' : 'question',
-      title: titulo,
+      titleText: titulo,
       text: texto,
       showCancelButton: true,
       confirmButtonText: textoConfirmar,
@@ -63,7 +65,7 @@ export const alertasSwal = {
       toast: true,
       position: 'top-end',
       icon,
-      title,
+      titleText: title,
       showConfirmButton: false,
       timer: 2400,
       timerProgressBar: true,

@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.redcell.soat.dto.AlertaRecordatorioDTO;
 import com.redcell.soat.entity.HistorialRecordatorioSoat;
 import com.redcell.soat.entity.Poliza;
+import com.redcell.soat.exception.NegocioException;
 import com.redcell.soat.repository.HistorialRecordatorioSoatRepository;
 import com.redcell.soat.repository.PolizaRepository;
 
@@ -100,19 +101,19 @@ public class AlertaRecordatorioService {
     @Transactional
     public HistorialRecordatorioSoat marcarWhatsappEnviado(Long polizaId, String tipoRecordatorio) {
         if (tipoRecordatorio == null || tipoRecordatorio.isBlank()) {
-            throw new RuntimeException("El parámetro 'tipo' es obligatorio (MES_1, DIAS_5, DIA_1, HOY)");
+            throw new NegocioException("El parámetro 'tipo' es obligatorio (MES_1, DIAS_5, DIA_1, HOY)");
         }
 
         String tipoNormalizado = tipoRecordatorio.trim().toUpperCase();
         if (!ORDEN_ETAPAS.contains(tipoNormalizado)) {
-            throw new RuntimeException("Tipo de recordatorio inválido: " + tipoNormalizado);
+            throw new NegocioException("Tipo de recordatorio inválido (usa MES_1, DIAS_5, DIA_1 u HOY)");
         }
 
         Poliza poliza = polizaRepository.findById(polizaId)
-                .orElseThrow(() -> new RuntimeException("Póliza no encontrada con el ID proporcionado."));
+                .orElseThrow(() -> new NegocioException("Póliza no encontrada con el ID proporcionado."));
 
         if (poliza.getHasta() == null) {
-            throw new RuntimeException("La póliza no tiene fecha de vencimiento ('hasta') registrada.");
+            throw new NegocioException("La póliza no tiene fecha de vencimiento ('hasta') registrada.");
         }
 
         HistorialRecordatorioSoat historial = historialRepository

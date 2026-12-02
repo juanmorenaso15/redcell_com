@@ -3,55 +3,113 @@ package com.redcell.soat.services;
 import java.io.IOException;
 import java.io.InputStream;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.Semaphore;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
+import org.apache.pdfbox.text.TextPosition;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.redcell.soat.entity.Poliza;
+import com.redcell.soat.exception.NegocioException;
 
+import lombok.extern.slf4j.Slf4j;
+
+@Slf4j
 @Service
 public class PdfExtractorService {
 
-    public Poliza extraerDatosPdf(MultipartFile archivo) throws IOException {
-        try (InputStream is = archivo.getInputStream();
-             PDDocument document = Loader.loadPDF(is.readAllBytes())) {
+    /** Una póliza SOAT ocupa una o dos páginas; estos topes frenan PDFs hechos para saturar. */
+    private static final int MAX_PAGINAS = 5;
+    private static final int MAX_CARACTERES = 60_000;
+    private static final int EXTRACCIONES_SIMULTANEAS = 2;
 
-            PDFTextStripper stripper = new PDFTextStripper();
-            stripper.setSortByPosition(true);
-            String texto = stripper.getText(document);
-            String textoLimpio = limpiarTexto(texto);
+    private final Semaphore turnos = new Semaphore(EXTRACCIONES_SIMULTANEAS);
 
-            Poliza poliza = new Poliza();
-            String textoMayus = normalizarSinTildes(textoLimpio.toUpperCase());
-
-            if (textoMayus.contains("PREVISORA")) {
-                poliza.setAseguradora("LA PREVISORA S.A.");
-                extraerPrevisora(textoMayus, poliza);
-            } else if (textoMayus.contains("SEGUROS MUNDIAL")
-                    || textoMayus.contains("MUNDIAL DE SEGUROS")
-                    || textoMayus.contains("WWW.SEGUROSMUNDIAL.COM.CO")) {
-                poliza.setAseguradora("SEGUROS MUNDIAL");
-                extraerSegurosMundial(textoMayus, poliza);
-            } else if (textoMayus.contains("AXA")
-                    || textoMayus.contains("COLPATRIA")
-                    || textoMayus.contains("SOAT POLIZA")) {
-                poliza.setAseguradora("AXA COLPATRIA");
-                extraerAxaColpatria(textoMayus, poliza);
-            } else {
-                throw new RuntimeException("Aseguradora no reconocida.");
-            }
-
-            return poliza;
+    public Poliza extraerDatosPdf(MultipartFile archivo) {
+        turnos.acquireUninterruptibly();
+        try {
+            return analizar(leerTexto(archivo));
+        } finally {
+            turnos.release();
         }
+    }
+
+    private String leerTexto(MultipartFile archivo) {
+        try (InputStream is = archivo.getInputStream()) {
+            byte[] contenido = is.readAllBytes();
+            if (!esPdf(contenido)) {
+                throw new NegocioException("Solo se permiten archivos en formato PDF");
+            }
+            try (PDDocument document = Loader.loadPDF(contenido)) {
+                PDFTextStripper stripper = new TextoAcotado();
+                stripper.setSortByPosition(true);
+                stripper.setEndPage(MAX_PAGINAS);
+                return stripper.getText(document);
+            }
+        } catch (NegocioException e) {
+            throw e;
+        } catch (IOException | RuntimeException e) {
+            log.warn("No se pudo leer el PDF", e);
+            throw new NegocioException("No se pudo leer el PDF. Verifica que no esté dañado ni protegido.");
+        }
+    }
+
+    /** La firma "%PDF-" puede venir precedida de algunos bytes, dentro del primer KB. */
+    private boolean esPdf(byte[] contenido) {
+        String inicio = new String(contenido, 0, Math.min(contenido.length, 1024), StandardCharsets.ISO_8859_1);
+        return inicio.contains("%PDF-");
+    }
+
+    private static final class TextoAcotado extends PDFTextStripper {
+        private int caracteres;
+
+        TextoAcotado() throws IOException {
+        }
+
+        @Override
+        protected void processTextPosition(TextPosition texto) {
+            if (++caracteres > MAX_CARACTERES) {
+                throw new NegocioException("El PDF tiene demasiado texto para ser una póliza SOAT");
+            }
+            super.processTextPosition(texto);
+        }
+    }
+
+    private Poliza analizar(String texto) {
+        // Las "palabras" enormes no aportan datos y disparan el coste de las expresiones regulares.
+        String textoLimpio = limpiarTexto(texto).replaceAll("\\S{100,}", " ");
+
+        Poliza poliza = new Poliza();
+        String textoMayus = normalizarSinTildes(textoLimpio.toUpperCase());
+
+        if (textoMayus.contains("PREVISORA")) {
+            poliza.setAseguradora("LA PREVISORA S.A.");
+            extraerPrevisora(textoMayus, poliza);
+        } else if (textoMayus.contains("SEGUROS MUNDIAL")
+                || textoMayus.contains("MUNDIAL DE SEGUROS")
+                || textoMayus.contains("WWW.SEGUROSMUNDIAL.COM.CO")) {
+            poliza.setAseguradora("SEGUROS MUNDIAL");
+            extraerSegurosMundial(textoMayus, poliza);
+        } else if (textoMayus.contains("AXA")
+                || textoMayus.contains("COLPATRIA")
+                || textoMayus.contains("SOAT POLIZA")) {
+            poliza.setAseguradora("AXA COLPATRIA");
+            extraerAxaColpatria(textoMayus, poliza);
+        } else {
+            throw new NegocioException("Aseguradora no reconocida.");
+        }
+
+        return poliza;
     }
 
     private String limpiarTexto(String texto) {
