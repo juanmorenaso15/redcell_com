@@ -38,10 +38,12 @@ import com.redcell.soat.security.LimitadorSolicitudes;
 import com.redcell.soat.security.Roles;
 import com.redcell.soat.services.AlertaRecordatorioService;
 import com.redcell.soat.services.NotificacionSoatService;
+import com.redcell.soat.services.EnvioWhatsappService;
 import com.redcell.soat.services.PdfExtractorService;
 import com.redcell.soat.services.PolizaDocumentoService;
 import com.redcell.soat.services.PolizaService;
 import com.redcell.soat.services.RecordatorioSoatScheduler;
+import com.redcell.soat.services.WhatsAppNotificationService;
 
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -61,6 +63,8 @@ public class PolizaController {
     private final AlertaRecordatorioService alertaRecordatorioService;
     private final LimitadorSolicitudes limitador;
     private final PolizaDocumentoService documentoService;
+    private final EnvioWhatsappService envioWhatsappService;
+    private final WhatsAppNotificationService whatsAppNotificationService;
 
     @PostMapping("/upload")
     public ResponseEntity<ApiResponse> subirPdf(@RequestParam("file") MultipartFile file, Authentication auth) {
@@ -191,9 +195,15 @@ public class PolizaController {
         boolean sendWs = (req != null) && Boolean.TRUE.equals(req.getWhatsapp());
         boolean sendMail = (req == null) || req.getGmail() == null || req.getGmail();
 
-        notificacionSoatService.encolarNotificacionPoliza(
-                poliza.getId(), tel, mail, sendWs, sendMail, null, null, null
-        );
+        if (sendWs && !whatsAppNotificationService.estaConectado()) {
+            throw new NegocioException("WhatsApp no está conectado. Un administrador debe vincular el número.");
+        }
+        if (sendMail) {
+            notificacionSoatService.encolarCorreo(poliza.getId(), mail, null, null, null);
+        }
+        if (sendWs) {
+            envioWhatsappService.encolar(poliza.getId(), tel, null, null, null, false);
+        }
 
         Map<String, Object> respuesta = new LinkedHashMap<>();
         respuesta.put("estado", "ENCOLADO");

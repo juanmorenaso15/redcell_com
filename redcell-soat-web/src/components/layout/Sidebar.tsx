@@ -1,12 +1,20 @@
-import { Bell, Coins, LogOut, Settings, ShieldCheck, UserPlus, X } from 'lucide-react';
+import { Bell, Coins, LogOut, MessageCircle, Settings, ShieldCheck, UserPlus, X } from 'lucide-react';
 
-export type SidebarSection = 'polizas' | 'alertas' | 'tarifas' | 'usuarios' | 'configuracion';
+export type SidebarSection =
+  | 'polizas'
+  | 'alertas'
+  | 'tarifas'
+  | 'usuarios'
+  | 'whatsapp'
+  | 'configuracion';
 
 interface SidebarProps {
   activeSection: SidebarSection;
   onSelectSection: (section: SidebarSection) => void;
   alertasCount: number;
   tarifaActivaValor?: number;
+  /** Las secciones de administración (WhatsApp) solo se muestran a un ADMIN. */
+  esAdmin?: boolean;
   onLogout: () => void;
   mobileOpen?: boolean;
   onCloseMobile?: () => void;
@@ -17,6 +25,7 @@ export function Sidebar({
   onSelectSection,
   alertasCount,
   tarifaActivaValor,
+  esAdmin = false,
   onLogout,
   mobileOpen = false,
   onCloseMobile,
@@ -127,6 +136,23 @@ export function Sidebar({
               <span className="truncate">Usuarios</span>
             </span>
           </button>
+
+          {esAdmin && (
+            <button
+              type="button"
+              onClick={() => handleSelect('whatsapp')}
+              className={
+                activeSection === 'whatsapp'
+                  ? 'w-full flex items-center justify-between gap-2 px-4 py-3 rounded-xl bg-green-50 text-[#16A34A] font-semibold text-sm cursor-pointer border-0 text-left transition-colors'
+                  : 'w-full flex items-center justify-between gap-2 px-4 py-3 rounded-xl text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#0F172A] text-sm cursor-pointer border-0 bg-transparent text-left transition-colors'
+              }
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <MessageCircle size={18} className="shrink-0" />
+                <span className="truncate">WhatsApp</span>
+              </span>
+            </button>
+          )}
 
           <button
             type="button"

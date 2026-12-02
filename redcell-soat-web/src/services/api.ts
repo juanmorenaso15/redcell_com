@@ -4,6 +4,7 @@ import type {
   ConfiguracionTarifa,
   PerfilUsuario,
   Poliza,
+  EstadoWhatsapp,
   PolizaDocumento,
   PolizaUpdateDTO,
   RegistroUsuarioDTO,
@@ -287,6 +288,35 @@ export const api = {
       body: JSON.stringify(payload),
     });
     return handleResponse<{ estado: string; mensaje: string }>(res);
+  },
+
+  // WhatsApp automático (solo ADMIN)
+  whatsappEstado: async (): Promise<EstadoWhatsapp> => {
+    const res = await fetch(`${API_URL}/api/whatsapp/estado`, { headers: getHeaders(false) });
+    return handleResponse<EstadoWhatsapp>(res);
+  },
+
+  whatsappQr: async (): Promise<Blob> => {
+    const res = await fetch(`${API_URL}/api/whatsapp/qr`, { headers: getHeaders(false) });
+    await verificarRespuesta(res);
+    return res.blob();
+  },
+
+  whatsappCodigo: async (telefono: string): Promise<{ codigo: string }> => {
+    const res = await fetch(`${API_URL}/api/whatsapp/codigo`, {
+      method: 'POST',
+      headers: getHeaders(true),
+      body: JSON.stringify({ telefono }),
+    });
+    return handleResponse<{ codigo: string }>(res);
+  },
+
+  whatsappReiniciar: async (): Promise<{ message: string }> => {
+    const res = await fetch(`${API_URL}/api/whatsapp/reiniciar`, {
+      method: 'POST',
+      headers: getHeaders(false),
+    });
+    return handleResponse<{ message: string }>(res);
   },
 
   registrarUsuario: async (dto: RegistroUsuarioDTO): Promise<{ message: string }> => {

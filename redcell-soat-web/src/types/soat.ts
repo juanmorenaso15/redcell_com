@@ -101,3 +101,16 @@ export interface PolizaDocumento {
   /** Fecha y hora del servidor (UTC), sin zona horaria. */
   subidoEn: string;
 }
+
+export interface EstadoWhatsapp {
+  /** El servicio tiene su clave configurada. */
+  configurado: boolean;
+  /** El servicio de WhatsApp respondió. */
+  disponible: boolean;
+  /** Hay un número vinculado y listo para enviar. */
+  conectado: boolean;
+  reiniciando: boolean;
+  qrDisponible: boolean;
+  /** Los recordatorios programados también salen por WhatsApp. */
+  automatico: boolean;
+}

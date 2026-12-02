@@ -108,6 +108,7 @@ public class SecurityConfig {
                         .permitAll()
                         .requestMatchers("/api/auth/register", "/api/auth/usuarios", "/api/auth/usuarios/**")
                         .hasRole("ADMIN")
+                        .requestMatchers("/api/whatsapp/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/polizas/recordatorios/ejecutar").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/configuracion-tarifas/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.PUT, "/api/configuracion-tarifas/**").hasRole("ADMIN")

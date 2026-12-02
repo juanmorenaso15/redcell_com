@@ -27,6 +27,7 @@ import { KpiCards } from '../components/polizas/KpiCards';
 import { PolizasTable, type EstadoVigenciaFilter } from '../components/polizas/PolizasTable';
 import { UsoPlataformaSection } from '../components/tarifas/UsoPlataformaSection';
 import { UsuariosSection } from '../components/usuarios/UsuariosSection';
+import { WhatsappSection } from '../components/whatsapp/WhatsappSection';
 import { api } from '../services/api';
 import type {
   ActualizarPerfilDTO,
@@ -160,6 +161,7 @@ export function DashboardPage({ onUnauthorized }: DashboardPageProps) {
   const [markingKey, setMarkingKey] = useState<string | null>(null);
 
   const usuario = useMemo(() => obtenerUsuarioSesion(), [sesionTick]);
+  const esAdmin = (perfil?.rol ?? usuario.rol).trim().toUpperCase().replace(/^ROLE_/, '') === 'ADMIN';
 
   useEffect(() => {
     const actualizarViewport = () => {
@@ -518,7 +520,9 @@ export function DashboardPage({ onUnauthorized }: DashboardPageProps) {
   }, [catalogoPolizas, claveMesActual]);
 
   const tituloHeader =
-    activeSection === 'configuracion'
+    activeSection === 'whatsapp'
+      ? 'WhatsApp automático'
+      : activeSection === 'configuracion'
       ? 'Configuración'
       : activeSection === 'usuarios'
         ? 'Usuarios y equipo'
@@ -529,7 +533,9 @@ export function DashboardPage({ onUnauthorized }: DashboardPageProps) {
             : 'Base de datos SOAT';
 
   const subtituloHeader =
-    activeSection === 'configuracion'
+    activeSection === 'whatsapp'
+      ? 'Vincula el número desde el que salen los recordatorios por WhatsApp.'
+      : activeSection === 'configuracion'
       ? 'Gestiona tu perfil de usuario y contraseña.'
       : activeSection === 'usuarios'
         ? 'Registra nuevos administradores u operadores para acceder a RedCell SOAT.'
@@ -608,6 +614,7 @@ export function DashboardPage({ onUnauthorized }: DashboardPageProps) {
         onSelectSection={setActiveSection}
         alertasCount={alertas.length}
         tarifaActivaValor={tarifaActiva?.valor}
+        esAdmin={esAdmin}
         onLogout={onUnauthorized}
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
@@ -754,6 +761,8 @@ export function DashboardPage({ onUnauthorized }: DashboardPageProps) {
               onDeleteTarifa={handleDeleteTarifa}
               onApplyTarifaToPolizas={handleApplyTarifaToPolizas}
             />
+          ) : activeSection === 'whatsapp' && esAdmin ? (
+            <WhatsappSection />
           ) : activeSection === 'usuarios' ? (
             <UsuariosSection onIrAConfiguracion={() => setActiveSection('configuracion')} />
           ) : activeSection === 'configuracion' ? (

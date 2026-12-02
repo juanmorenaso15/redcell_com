@@ -62,7 +62,14 @@ app:
 whatsapp:
   service:
     url: ${WHATSAPP_SERVICE_URL:http://localhost:8095}
+    # Clave compartida con el servicio de WhatsApp; sin ella no se envía ni se administra nada.
+    api-key: ${WHATSAPP_API_KEY:}
   default-country-code: ${WHATSAPP_DEFAULT_COUNTRY_CODE:57}
+  # Con un número vinculado, los recordatorios programados también salen por WhatsApp.
+  automatico: ${WHATSAPP_AUTOMATICO:true}
+  # Pausa aleatoria entre mensajes (segundos): enviar muchos seguidos hace que bloqueen el número.
+  pausa-minima-segundos: ${WHATSAPP_PAUSA_MIN:25}
+  pausa-maxima-segundos: ${WHATSAPP_PAUSA_MAX:60}
 
 server:
   port: ${PORT:8080}

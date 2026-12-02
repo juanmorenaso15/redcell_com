@@ -28,6 +28,18 @@ public class AsyncConfig {
         return executor;
     }
 
+    /** Un solo hilo: los WhatsApp salen de uno en uno, con pausa entre ellos. */
+    @Bean(name = "whatsappExecutor")
+    public Executor whatsappExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(1);
+        executor.setMaxPoolSize(1);
+        executor.setQueueCapacity(500);
+        executor.setThreadNamePrefix("soat-whatsapp-");
+        executor.initialize();
+        return executor;
+    }
+
     /** Aparte de los recordatorios, para que un envío masivo no retrase los códigos de recuperación. */
     @Bean(name = "correoSeguridadExecutor")
     public Executor correoSeguridadExecutor() {

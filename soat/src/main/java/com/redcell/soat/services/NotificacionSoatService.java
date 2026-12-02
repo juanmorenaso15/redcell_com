@@ -12,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
@@ -192,13 +193,15 @@ public class NotificacionSoatService {
         return fecha != null ? fecha.format(FORMATO_FECHA) : "";
     }
 
+    /**
+     * Envía el correo de la póliza en segundo plano. Con {@code tipoRecordatorio} y
+     * {@code fechaVencimiento} (recordatorio programado) deja constancia en el historial. El
+     * WhatsApp se envía aparte, por {@link EnvioWhatsappService}.
+     */
     @Async("notificacionesExecutor")
-    public void encolarNotificacionPoliza(
+    public void encolarCorreo(
             Long polizaId,
-            String telefonoOverride,
             String emailOverride,
-            boolean enviarWhatsapp,
-            boolean enviarEmail,
             String etiquetaPlazo,
             String tipoRecordatorio,
             LocalDate fechaVencimiento) {
@@ -210,42 +213,27 @@ public class NotificacionSoatService {
                 return;
             }
 
-            Map<String, Object> res = notificarPolizaConEtapa(
-                    poliza,
-                    telefonoOverride,
-                    emailOverride,
-                    enviarWhatsapp,
-                    enviarEmail,
-                    etiquetaPlazo
-            );
+            Map<String, Object> res = notificarPolizaConEtapa(poliza, null, emailOverride, false, true, etiquetaPlazo);
 
-            if (tipoRecordatorio != null && fechaVencimiento != null) {
-                HistorialRecordatorioSoat historial = historialRepository
-                        .findByPolizaIdAndTipoRecordatorioAndFechaVencimiento(
-                                poliza.getId(),
-                                tipoRecordatorio,
-                                fechaVencimiento
-                        )
-                        .orElseGet(HistorialRecordatorioSoat::new);
-
-                boolean wsActual = Boolean.TRUE.equals(historial.getEnviadoWhatsapp());
-                boolean mailActual = Boolean.TRUE.equals(historial.getEnviadoEmail());
-
-                boolean wsFinal = enviarWhatsapp
-                        ? (Boolean.TRUE.equals(res.get("whatsappEnviado")) || wsActual)
-                        : wsActual;
-                boolean mailFinal = enviarEmail
-                        ? (Boolean.TRUE.equals(res.get("emailEnviado")) || mailActual)
-                        : mailActual;
-
-                historial.setPolizaId(poliza.getId());
-                historial.setPlaca(poliza.getPlaca());
-                historial.setTipoRecordatorio(tipoRecordatorio);
-                historial.setFechaVencimiento(fechaVencimiento);
-                historial.setEnviadoWhatsapp(wsFinal);
-                historial.setEnviadoEmail(mailFinal);
-                historial.setEnviadoEn(LocalDateTime.now());
-                historialRepository.save(historial);
+            if (tipoRecordatorio != null && fechaVencimiento != null && Boolean.TRUE.equals(res.get("emailEnviado"))) {
+                if (historialRepository.findByPolizaIdAndTipoRecordatorioAndFechaVencimiento(
+                        poliza.getId(), tipoRecordatorio, fechaVencimiento).isEmpty()) {
+                    HistorialRecordatorioSoat nuevo = new HistorialRecordatorioSoat();
+                    nuevo.setPolizaId(poliza.getId());
+                    nuevo.setPlaca(poliza.getPlaca());
+                    nuevo.setTipoRecordatorio(tipoRecordatorio);
+                    nuevo.setFechaVencimiento(fechaVencimiento);
+                    nuevo.setEnviadoWhatsapp(false);
+                    nuevo.setEnviadoEmail(false);
+                    try {
+                        historialRepository.save(nuevo);
+                    } catch (DataIntegrityViolationException yaExiste) {
+                        // otro hilo la creó a la vez
+                    }
+                }
+                // Marca solo la casilla del correo: el WhatsApp puede estar actualizándose a la vez.
+                historialRepository.marcarEmailEnviado(poliza.getId(), tipoRecordatorio, fechaVencimiento,
+                        LocalDateTime.now());
             }
         } catch (Exception e) {
             log.error("Error procesando notificación asíncrona para póliza {}: {}", polizaId, e.getMessage(), e);

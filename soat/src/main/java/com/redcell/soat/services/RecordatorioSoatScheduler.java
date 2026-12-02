@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
@@ -19,6 +20,11 @@ import com.redcell.soat.repository.PolizaRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
+/**
+ * Recordatorios de vencimiento por correo y, si hay un número de WhatsApp vinculado, por WhatsApp.
+ * Corre cada día a las 8:00 y reintenta cada hora hasta las 17:00 lo que haya quedado pendiente;
+ * el historial evita repetir un envío que ya salió.
+ */
 @Service
 @RequiredArgsConstructor
 @Slf4j
@@ -29,11 +35,20 @@ public class RecordatorioSoatScheduler {
     private final PolizaRepository polizaRepository;
     private final HistorialRecordatorioSoatRepository historialRepository;
     private final NotificacionSoatService notificacionSoatService;
+    private final EnvioWhatsappService envioWhatsappService;
+    private final WhatsAppNotificationService whatsAppNotificationService;
+
+    @Value("${whatsapp.automatico:true}")
+    private boolean whatsappAutomatico;
 
     @Scheduled(cron = "${soat.recordatorios.cron:0 0 8 * * *}", zone = "America/Bogota")
     public void ejecutarRecordatoriosProgramados() {
-        LocalDate hoy = LocalDate.now(ZONA_COLOMBIA);
-        ejecutarRecordatorios(hoy, null, false);
+        ejecutarRecordatorios(LocalDate.now(ZONA_COLOMBIA), null, false);
+    }
+
+    @Scheduled(cron = "${soat.recordatorios.reintento.cron:0 0 9-17 * * *}", zone = "America/Bogota")
+    public void reintentarPendientes() {
+        ejecutarRecordatorios(LocalDate.now(ZONA_COLOMBIA), null, false);
     }
 
     public Map<String, Object> ejecutarRecordatorios(
@@ -51,8 +66,9 @@ public class RecordatorioSoatScheduler {
             throw new NegocioException("Tipo de recordatorio inválido (usa MES_1, DIAS_5, DIA_1 u HOY)");
         }
 
-        log.info("Evaluando recordatorios SOAT (email automático) -> fechaBase={}, tipoForzado={}, ignorarHistorial={}",
-                fechaBase, tipoNormalizado, ignorarHistorial);
+        boolean whatsappDisponible = whatsappAutomatico && whatsAppNotificationService.estaConectado();
+        log.info("Evaluando recordatorios SOAT -> fechaBase={}, tipoForzado={}, ignorarHistorial={}, whatsapp={}",
+                fechaBase, tipoNormalizado, ignorarHistorial, whatsappDisponible ? "activo" : "no disponible");
 
         List<Poliza> polizasActivas = polizaRepository.findByActivoTrue();
         List<Map<String, Object>> detalles = new ArrayList<>();
@@ -90,39 +106,48 @@ public class RecordatorioSoatScheduler {
                         return historialRepository.save(nuevo);
                     });
 
-            boolean emailYaEnviado = Boolean.TRUE.equals(historial.getEnviadoEmail());
+            boolean correoPendiente = (ignorarHistorial || !Boolean.TRUE.equals(historial.getEnviadoEmail()))
+                    && poliza.getEmail() != null && !poliza.getEmail().isBlank();
+            boolean whatsappPendiente = whatsappDisponible
+                    && (ignorarHistorial || !Boolean.TRUE.equals(historial.getEnviadoWhatsapp()))
+                    && whatsAppNotificationService.normalizarTelefono(poliza.getTelefono()) != null;
 
-            if (!ignorarHistorial && emailYaEnviado) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("polizaId", poliza.getId());
+            item.put("placa", poliza.getPlaca());
+            item.put("tipoRecordatorio", tipoRecordatorio);
+
+            if (!correoPendiente && !whatsappPendiente) {
                 omitidos++;
-                Map<String, Object> item = new LinkedHashMap<>();
-                item.put("polizaId", poliza.getId());
-                item.put("placa", poliza.getPlaca());
-                item.put("tipoRecordatorio", tipoRecordatorio);
-                item.put("enviadoEmail", true);
+                item.put("enviadoEmail", Boolean.TRUE.equals(historial.getEnviadoEmail()));
                 item.put("enviadoWhatsapp", Boolean.TRUE.equals(historial.getEnviadoWhatsapp()));
-                item.put("estado", "OMITIDO_EMAIL_YA_ENVIADO");
+                item.put("estado", "OMITIDO_NADA_PENDIENTE");
                 detalles.add(item);
                 continue;
             }
 
             String etiquetaLegible = etiquetaParaMensaje(tipoRecordatorio);
-            notificacionSoatService.encolarNotificacionPoliza(
-                    poliza.getId(),
-                    null,
-                    null,
-                    false,
-                    true,
-                    etiquetaLegible,
-                    tipoRecordatorio,
-                    poliza.getHasta()
-            );
+            boolean correoEncolado = false;
+            boolean whatsappEncolado = false;
+            if (correoPendiente) {
+                notificacionSoatService.encolarCorreo(
+                        poliza.getId(), null, etiquetaLegible, tipoRecordatorio, poliza.getHasta());
+                correoEncolado = true;
+            }
+            if (whatsappPendiente) {
+                whatsappEncolado = envioWhatsappService.encolar(
+                        poliza.getId(), null, etiquetaLegible, tipoRecordatorio, poliza.getHasta(), true);
+            }
 
-            encolados++;
-            Map<String, Object> item = new LinkedHashMap<>();
-            item.put("polizaId", poliza.getId());
-            item.put("placa", poliza.getPlaca());
-            item.put("tipoRecordatorio", tipoRecordatorio);
-            item.put("estado", "ENCOLADO_EMAIL");
+            if (correoEncolado || whatsappEncolado) {
+                encolados++;
+                item.put("estado", "ENCOLADO"
+                        + (correoEncolado ? "_EMAIL" : "")
+                        + (whatsappEncolado ? "_WHATSAPP" : ""));
+            } else {
+                omitidos++;
+                item.put("estado", "YA_EN_COLA");
+            }
             detalles.add(item);
         }
 
@@ -130,6 +155,7 @@ public class RecordatorioSoatScheduler {
         resumen.put("fechaEvaluada", fechaBase);
         resumen.put("tipoForzado", tipoNormalizado);
         resumen.put("ignorarHistorial", ignorarHistorial);
+        resumen.put("whatsappActivo", whatsappDisponible);
         resumen.put("totalEvaluadas", detalles.size());
         resumen.put("encolados", encolados);
         resumen.put("omitidos", omitidos);
