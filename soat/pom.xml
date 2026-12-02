@@ -46,6 +46,16 @@
 			<scope>runtime</scope>
 		</dependency>
 
+		<!-- Migraciones de esquema de la base de datos (src/main/resources/db/migration) -->
+		<dependency>
+			<groupId>org.flywaydb</groupId>
+			<artifactId>flyway-core</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.flywaydb</groupId>
+			<artifactId>flyway-database-postgresql</artifactId>
+		</dependency>
+
 		<!-- 4. Validation (Para validar datos de entrada) -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
@@ -96,6 +106,13 @@
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-test</artifactId>
+			<scope>test</scope>
+		</dependency>
+
+		<!-- Base en memoria para las pruebas automáticas -->
+		<dependency>
+			<groupId>com.h2database</groupId>
+			<artifactId>h2</artifactId>
 			<scope>test</scope>
 		</dependency>
 
