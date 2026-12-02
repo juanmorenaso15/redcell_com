@@ -46,6 +46,12 @@
 			<scope>runtime</scope>
 		</dependency>
 
+		<!-- Envío de correo por SMTP (Gmail) -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-mail</artifactId>
+		</dependency>
+
 		<!-- Migraciones de esquema de la base de datos (src/main/resources/db/migration) -->
 		<dependency>
 			<groupId>org.flywaydb</groupId>
@@ -106,6 +112,14 @@
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-test</artifactId>
+			<scope>test</scope>
+		</dependency>
+
+		<!-- Servidor SMTP en memoria para probar los correos -->
+		<dependency>
+			<groupId>com.icegreen</groupId>
+			<artifactId>greenmail-junit5</artifactId>
+			<version>2.1.16</version>
 			<scope>test</scope>
 		</dependency>
 

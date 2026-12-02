@@ -38,7 +38,7 @@ import com.redcell.soat.services.WhatsAppNotificationService;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 
-/** Servicio de WhatsApp y Resend simulados: se comprueba lo que el backend envía y cómo reacciona. */
+/** Servicio de WhatsApp y servidor SMTP simulados: se comprueba lo que el backend envía y cómo reacciona. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class WhatsAppIntegracionTest {
 
@@ -58,12 +58,8 @@ class WhatsAppIntegracionTest {
     static volatile int estadoCodigo = 200;
     static final HttpServer WHATSAPP = servidor(WhatsAppIntegracionTest::atenderWhatsapp);
 
-    // --- Resend simulado
-    static final List<JsonNode> CORREOS = new CopyOnWriteArrayList<>();
-    static final HttpServer RESEND = servidor(ex -> {
-        CORREOS.add(JSON.readTree(ex.getRequestBody().readAllBytes()));
-        responder(ex, 200, "{}");
-    });
+    // --- correo: servidor SMTP en memoria
+    static final List<JsonNode> CORREOS = CorreoDePrueba.CORREOS;
 
     interface Atencion {
         void atender(HttpExchange ex) throws IOException;
@@ -141,8 +137,7 @@ class WhatsAppIntegracionTest {
         r.add("whatsapp.pausa-minima-segundos", () -> "0");
         r.add("whatsapp.pausa-maxima-segundos", () -> "0");
         r.add("whatsapp.automatico", () -> "true");
-        r.add("resend.api-url", () -> "http://127.0.0.1:" + RESEND.getAddress().getPort() + "/emails");
-        r.add("resend.api-key", () -> "clave-resend");
+        CorreoDePrueba.propiedades(r);
         r.add("app.pdf.directorio", () -> System.getProperty("java.io.tmpdir") + "/redcell-wa-test-pdf");
         r.add("soat.recordatorios.cron", () -> "-");
         r.add("soat.recordatorios.reintento.cron", () -> "-");

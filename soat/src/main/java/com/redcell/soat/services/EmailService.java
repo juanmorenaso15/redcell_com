@@ -1,49 +1,42 @@
 package com.redcell.soat.services;
 
-import java.io.IOException;
 import java.math.BigDecimal;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
-import java.time.Duration;
-import java.util.LinkedHashMap;
 import java.util.Locale;
-import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
 import org.springframework.web.util.HtmlUtils;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.redcell.soat.entity.Poliza;
 import com.redcell.soat.security.Correos;
 
+import jakarta.mail.MessagingException;
+import jakarta.mail.internet.InternetAddress;
+import jakarta.mail.internet.MimeMessage;
 import lombok.extern.slf4j.Slf4j;
 
 @Service
 @Slf4j
 public class EmailService {
 
-    private final ObjectMapper objectMapper;
-    private final HttpClient httpClient;
+    private final JavaMailSender mailSender;
 
-    @Value("${resend.api-url:https://api.resend.com/emails}")
-    private String resendApiUrl;
+    @Value("${spring.mail.username:}")
+    private String usuarioSmtp;
 
-    @Value("${resend.api-key:}")
-    private String resendApiKey;
+    @Value("${spring.mail.password:}")
+    private String claveSmtp;
 
-    @Value("${resend.from:RedCell SOAT <onboarding@resend.dev>}")
-    private String fromEmail;
+    /** Remitente visible. Con Gmail el remitente real es siempre la cuenta autenticada. */
+    @Value("${app.mail.from:}")
+    private String remitente;
 
-    public EmailService(ObjectMapper objectMapper) {
-        this.objectMapper = objectMapper;
-        this.httpClient = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(15))
-                .build();
+    public EmailService(JavaMailSender mailSender) {
+        this.mailSender = mailSender;
     }
 
     public void enviarCorreoRecuperacion(String destino, String username, String token) {
@@ -229,7 +222,7 @@ public class EmailService {
                         """,
                 escapar(username), token);
 
-        boolean enviado = enviarHtmlPorApi(destino, "Restablecimiento de contraseña - RedCell SOAT", htmlContent);
+        boolean enviado = enviarHtml(destino, "Restablecimiento de contraseña - RedCell SOAT", htmlContent);
         if (!enviado) {
             throw new RuntimeException("No se pudo enviar el email de recuperación");
         }
@@ -460,7 +453,7 @@ public class EmailService {
         );
 
         String subject = "Información de tu SOAT - Placa " + (poliza.getPlaca() != null ? poliza.getPlaca() : "") + " | RedCell SOAT";
-        boolean ok = enviarHtmlPorApi(destino, subject, htmlContent);
+        boolean ok = enviarHtml(destino, subject, htmlContent);
         if (ok) {
             log.info("Correo SOAT enviado a {} para placa {}", Correos.enmascarar(destino), poliza.getPlaca());
         }
@@ -472,43 +465,28 @@ public class EmailService {
         return valor == null ? "" : HtmlUtils.htmlEscape(valor, "UTF-8");
     }
 
-    private boolean enviarHtmlPorApi(String destino, String subject, String htmlContent) {
-        if (resendApiKey == null || resendApiKey.isBlank()) {
-            log.error("RESEND_API_KEY no está configurada; no se puede enviar correo a {}",
+    /** Envía un correo HTML por SMTP (Gmail). Devuelve false si no se pudo; el error queda en el log. */
+    private boolean enviarHtml(String destino, String subject, String htmlContent) {
+        if (usuarioSmtp == null || usuarioSmtp.isBlank() || claveSmtp == null || claveSmtp.isBlank()) {
+            log.error("MAIL_USERNAME o MAIL_PASSWORD no están configurados; no se puede enviar correo a {}",
                     Correos.enmascarar(destino));
             return false;
         }
 
         try {
-            Map<String, Object> payload = new LinkedHashMap<>();
-            payload.put("from", fromEmail);
-            payload.put("to", new String[]{destino.trim()});
-            payload.put("subject", subject);
-            payload.put("html", htmlContent);
-
-            String body = objectMapper.writeValueAsString(payload);
-
-            HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(resendApiUrl))
-                    .header("Authorization", "Bearer " + resendApiKey.trim())
-                    .header("Content-Type", "application/json")
-                    .timeout(Duration.ofSeconds(20))
-                    .POST(HttpRequest.BodyPublishers.ofString(body))
-                    .build();
-
-            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() >= 200 && response.statusCode() < 300) {
-                return true;
-            }
-
-            log.error("Error API correo ({}) enviando a {}: {}", response.statusCode(),
-                    Correos.enmascarar(destino), response.body());
-            return false;
-        } catch (IOException | InterruptedException | RuntimeException e) {
-            if (e instanceof InterruptedException) {
-                Thread.currentThread().interrupt();
-            }
-            log.error("Error enviando correo a {}: {}", Correos.enmascarar(destino), e.getMessage());
+            MimeMessage mensaje = mailSender.createMimeMessage();
+            MimeMessageHelper ayudante = new MimeMessageHelper(mensaje, false, "UTF-8");
+            ayudante.setFrom(new InternetAddress(
+                    remitente != null && !remitente.isBlank() ? remitente : usuarioSmtp.trim(), true));
+            ayudante.setTo(destino.trim());
+            ayudante.setSubject(subject);
+            ayudante.setText(htmlContent, true);
+            mailSender.send(mensaje);
+            return true;
+        } catch (MessagingException | RuntimeException e) {
+            // El mensaje de la excepción puede traer detalles del servidor: se registra sin la contraseña.
+            log.error("Error enviando correo a {}: {}", Correos.enmascarar(destino),
+                    e.getClass().getSimpleName() + " " + String.valueOf(e.getMessage()).replace(claveSmtp, "***"));
             return false;
         }
     }

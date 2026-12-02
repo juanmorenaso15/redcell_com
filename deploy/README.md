@@ -66,9 +66,12 @@ Caddy toma la IP real del visitante de `CF-Connecting-IP` solo cuando la conexi�
 ### Cambiar de dominio
 Cambia `DOMINIO` en `~/redcell-app/.env` (y el registro DNS A hacia la IP de la VM) y ejecuta `docker compose … up -d`. Caddy pide el certificado nuevo. El backend permite como origen solo `https://<DOMINIO>`.
 
-### Correo (Resend)
-Pon `RESEND_API_KEY` y `RESEND_FROM` en `~/redcell-app/.env` y `docker compose … up -d backend`. Sin la clave, los correos de recuperación y de recordatorio no salen (queda un error en el log).
-Con el remitente de prueba (`onboarding@resend.dev`) Resend solo entrega al dueño de la cuenta. Para escribir a cualquier destinatario: Resend → Domains → Add domain (tu dominio), pega en el DNS de Cloudflare los registros que te da (SPF, DKIM y MX en un subdominio, todos en *solo DNS*), pulsa Verify y usa un remitente como `RedCell SOAT <no-reply@tudominio>`.
+### Correo (Gmail por SMTP)
+Los correos (recuperación de contraseña y recordatorios) salen por el SMTP de Gmail con una cuenta de la empresa:
+1. En esa cuenta de Google activa la verificación en dos pasos y crea una **contraseña de aplicación** (Cuenta de Google → Seguridad → Contraseñas de aplicaciones). Son 16 letras; úsalas sin espacios.
+2. En `~/redcell-app/.env` pon `MAIL_USERNAME` (el correo), `MAIL_PASSWORD` (la contraseña de aplicación) y, si quieres un nombre visible, `MAIL_FROM=RedCell SOAT <el-mismo-correo>`. Después `docker compose … up -d backend`.
+3. Gmail siempre manda desde la cuenta autenticada (otro remitente lo reescribe) y permite unos 500 correos al día; para el volumen de SOAT sobra.
+4. Para cambiar la clave: revoca la contraseña de aplicación en Google, crea otra, edita `MAIL_PASSWORD` y vuelve a levantar el backend. Sin `MAIL_USERNAME`/`MAIL_PASSWORD` el backend no arranca por compose; si la clave es incorrecta, el correo falla y queda el error en el log (la clave no se imprime).
 
 ### WhatsApp
 1. Entra como ADMIN → **WhatsApp** en el menú → escanea el QR (WhatsApp → Dispositivos vinculados) o pide el código de 8 caracteres.

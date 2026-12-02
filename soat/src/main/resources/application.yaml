@@ -28,6 +28,22 @@ spring:
     baseline-on-migrate: true
     baseline-version: "1"
 
+  mail:
+    host: ${MAIL_HOST:smtp.gmail.com}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+            required: true
+          connectiontimeout: 10000
+          timeout: 20000
+          writetimeout: 20000
+
   jpa:
     # Evita retener una conexión del pool (solo hay 3) mientras dura toda la petición.
     open-in-view: false
@@ -39,16 +55,16 @@ spring:
       hibernate:
         format_sql: true
 
-resend:
-  api-url: ${RESEND_API_URL:https://api.resend.com/emails}
-  api-key: ${RESEND_API_KEY:}
-  from: ${RESEND_FROM:RedCell SOAT <onboarding@resend.dev>}
-
+  # Correo por SMTP. Con Gmail usa una contraseña de aplicación (Cuenta de Google → Seguridad → Verificación
+  # en 2 pasos → Contraseñas de aplicaciones); límite aproximado de 500 correos al día.
 jwt:
   secret: ${JWT_SECRET}
   expiration-minutes: ${JWT_EXPIRATION_MINUTES:600}
 
 app:
+  mail:
+    # Nombre y dirección visibles; vacío = la cuenta MAIL_USERNAME. Ej.: RedCell SOAT <cuenta@gmail.com>
+    from: ${MAIL_FROM:}
   pdf:
     # Carpeta donde se guardan los PDF originales de las pólizas (en el servidor: un volumen).
     directorio: ${PDF_DIR:./data/pdfs}

@@ -58,25 +58,9 @@ class SecurityRegressionTest {
 
     static final String CLAVE = "Segura#123@";
     static final String SECRETO = "s".repeat(64);
-    static final List<JsonNode> CORREOS = new CopyOnWriteArrayList<>();
+    static final List<JsonNode> CORREOS = CorreoDePrueba.CORREOS;
     static final ObjectMapper JSON = new ObjectMapper();
     static final AtomicInteger SERIE = new AtomicInteger();
-    static final HttpServer RESEND = iniciarResendFalso();
-
-    static HttpServer iniciarResendFalso() {
-        try {
-            HttpServer s = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-            s.createContext("/emails", ex -> {
-                CORREOS.add(JSON.readTree(ex.getRequestBody().readAllBytes()));
-                ex.sendResponseHeaders(200, -1);
-                ex.close();
-            });
-            s.start();
-            return s;
-        } catch (IOException e) {
-            throw new IllegalStateException(e);
-        }
-    }
 
     @DynamicPropertySource
     static void propiedades(DynamicPropertyRegistry r) {
@@ -86,8 +70,7 @@ class SecurityRegressionTest {
         r.add("spring.datasource.username", () -> pg != null ? "redcell_test" : "sa");
         r.add("spring.datasource.password", () -> "");
         r.add("jwt.secret", () -> SECRETO);
-        r.add("resend.api-url", () -> "http://127.0.0.1:" + RESEND.getAddress().getPort() + "/emails");
-        r.add("resend.api-key", () -> "clave-de-prueba");
+        CorreoDePrueba.propiedades(r);
         r.add("soat.recordatorios.cron", () -> "-");
         r.add("soat.limpieza.cron", () -> "-");
         r.add("spring.jpa.properties.hibernate.session_factory.statement_inspector", () -> CapturaSql.class.getName());

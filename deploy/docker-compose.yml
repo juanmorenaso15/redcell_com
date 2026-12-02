@@ -34,8 +34,10 @@ services:
       DB_USER: ${POSTGRES_USER:-redcell}
       DB_PASSWORD: ${POSTGRES_PASSWORD:?falta POSTGRES_PASSWORD en .env}
       JWT_SECRET: ${JWT_SECRET:?falta JWT_SECRET en .env}
-      RESEND_API_KEY: ${RESEND_API_KEY:-}
-      RESEND_FROM: ${RESEND_FROM:-RedCell SOAT <onboarding@resend.dev>}
+      # Correo por SMTP de Gmail (contraseña de aplicación, no la de la cuenta).
+      MAIL_USERNAME: ${MAIL_USERNAME:?falta MAIL_USERNAME en .env}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:?falta MAIL_PASSWORD en .env}
+      MAIL_FROM: ${MAIL_FROM:-}
       # La IP del cliente la fija Caddy (X-Real-IP); el backend no es accesible sin pasar por él.
       CLIENT_IP_HEADER: X-Real-IP
       CORS_ALLOWED_ORIGINS: https://${DOMINIO}
