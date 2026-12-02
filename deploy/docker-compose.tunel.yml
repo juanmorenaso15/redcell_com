@@ -1,0 +1,18 @@
+# Modo "túnel de Cloudflare": el tráfico llega por cloudflared y la VM no publica ningún puerto web.
+# Se activa solo cuando CLOUDFLARE_TUNNEL_TOKEN está en ~/redcell-app/.env (los scripts lo detectan).
+services:
+  caddy:
+    ports: !reset []
+    environment:
+      # Cloudflare entrega el HTTPS al visitante; entre cloudflared y Caddy va en HTTP dentro de Docker.
+      SITE_ADDRESS: http://${DOMINIO}
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?falta CLOUDFLARE_TUNNEL_TOKEN en .env}
+    depends_on:
+      - caddy
+    mem_limit: 256m

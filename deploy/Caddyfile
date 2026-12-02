@@ -1,8 +1,10 @@
-{$DOMINIO} {
+# SITE_ADDRESS = dominio (Caddy saca su certificado HTTPS) o http://dominio (detrás del túnel de Cloudflare,
+# que ya entrega HTTPS al visitante).
+{$SITE_ADDRESS} {
 	encode zstd gzip
 
 	header {
-		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options nosniff
 		X-Frame-Options DENY
 		Referrer-Policy strict-origin-when-cross-origin
@@ -16,9 +18,20 @@
 		request_body {
 			max_size 12MB
 		}
-		reverse_proxy backend:8080 {
-			# Reemplaza cualquier valor enviado por el cliente: el backend usa esta IP para los límites.
-			header_up X-Real-IP {remote_host}
+		# Detrás del túnel, la conexión llega desde el contenedor de cloudflared (IP privada) y la IP real del
+		# visitante viene en CF-Connecting-IP, que Cloudflare fija y un visitante no puede falsificar. Una
+		# conexión directa desde internet nunca es privada: ahí se usa la IP de la conexión. En ambos casos
+		# se reemplaza cualquier X-Real-IP enviado por el cliente: el backend usa esa IP para sus límites.
+		@desdeTunel remote_ip private_ranges
+		handle @desdeTunel {
+			reverse_proxy backend:8080 {
+				header_up X-Real-IP {http.request.header.CF-Connecting-IP}
+			}
+		}
+		handle {
+			reverse_proxy backend:8080 {
+				header_up X-Real-IP {remote_host}
+			}
 		}
 	}
 

@@ -17,6 +17,7 @@ services:
       - "443:443/udp"
     environment:
       DOMINIO: ${DOMINIO:?falta DOMINIO en .env}
+      SITE_ADDRESS: ${DOMINIO}
     volumes:
       - caddy_data:/data
       - caddy_config:/config

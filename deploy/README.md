@@ -52,11 +52,23 @@ docker compose --env-file ~/redcell-app/.env -f docker-compose.yml start backend
 ```
 Los PDF se restauran con `tar xzf pdfs-….tar.gz` dentro del volumen `redcell_pdfs`.
 
+### Túnel de Cloudflare (recomendado)
+Con el túnel, Cloudflare recibe el tráfico (HTTPS, protección contra ataques) y lo entrega a la VM por una conexión que la propia VM abre hacia afuera: **la VM no necesita publicar los puertos 80 y 443** y el visitante nunca ve su IP.
+
+1. Cloudflare → Zero Trust → Networks → Tunnels → crea el túnel y copia el token (el que sigue a `--token`).
+2. Guárdalo en la VM: `CLOUDFLARE_TUNNEL_TOKEN=<token>` en `~/redcell-app/.env`, y cambia `DOMINIO` por tu dominio (por ejemplo `redcell.uk`).
+3. `deploy/scripts/subir.sh` detecta el token y arranca `cloudflared` (usa `docker-compose.tunel.yml`, que además quita los puertos de Caddy).
+4. En el túnel → Published applications → Add: hostname = tu dominio, Service URL = `http://caddy:80`. Cloudflare crea el DNS solo.
+
+En esta zona de Cloudflare apaga *Rocket Loader*, *Auto Minify* y la inserción automática de *Web Analytics*: añaden scripts que la política de seguridad (CSP) bloquea.
+Caddy toma la IP real del visitante de `CF-Connecting-IP` solo cuando la conexión llega desde la red interna de Docker (el túnel); una conexión directa desde internet usa su propia IP.
+
 ### Cambiar de dominio
 Cambia `DOMINIO` en `~/redcell-app/.env` (y el registro DNS A hacia la IP de la VM) y ejecuta `docker compose … up -d`. Caddy pide el certificado nuevo. El backend permite como origen solo `https://<DOMINIO>`.
 
 ### Correo (Resend)
-Pon `RESEND_API_KEY` y `RESEND_FROM` en `~/redcell-app/.env` y `docker compose … up -d backend`. Sin la clave, los correos de recuperación y de recordatorio no salen (queda un error en el log). Para escribir a cualquier destinatario, el remitente debe ser de un dominio verificado en Resend.
+Pon `RESEND_API_KEY` y `RESEND_FROM` en `~/redcell-app/.env` y `docker compose … up -d backend`. Sin la clave, los correos de recuperación y de recordatorio no salen (queda un error en el log).
+Con el remitente de prueba (`onboarding@resend.dev`) Resend solo entrega al dueño de la cuenta. Para escribir a cualquier destinatario: Resend → Domains → Add domain (tu dominio), pega en el DNS de Cloudflare los registros que te da (SPF, DKIM y MX en un subdominio, todos en *solo DNS*), pulsa Verify y usa un remitente como `RedCell SOAT <no-reply@tudominio>`.
 
 ### WhatsApp
 1. Entra como ADMIN → **WhatsApp** en el menú → escanea el QR (WhatsApp → Dispositivos vinculados) o pide el código de 8 caracteres.

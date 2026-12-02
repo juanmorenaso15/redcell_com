@@ -7,7 +7,7 @@ DESTINO="$HOME/redcell-app/respaldos"
 umask 077
 mkdir -p "$DESTINO"
 sello="$(date -u +%Y%m%d-%H%M%S)"
-compose() { docker compose --env-file "$ENV_FILE" -f docker-compose.yml "$@"; }
+compose() { docker compose --env-file "$ENV_FILE" -f docker-compose.yml "$@"; }  # solo se usa el servicio db
 
 compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$DESTINO/db-$sello.dump.tmp"
 mv "$DESTINO/db-$sello.dump.tmp" "$DESTINO/db-$sello.dump"

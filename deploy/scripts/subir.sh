@@ -14,4 +14,5 @@ rsync -az --delete -e "$SSH" \
   --exclude '.env' --exclude '*.key' --exclude '*.key.pub' --exclude 'ssh-key-*' --exclude '*.pem' \
   "$RAIZ/" "$HOST:redcell-app/src/"
 
-$SSH "$HOST" 'cd ~/redcell-app/src/deploy && docker compose --env-file ~/redcell-app/.env -f docker-compose.yml up -d --build && docker compose --env-file ~/redcell-app/.env -f docker-compose.yml ps'
+# Si el .env tiene CLOUDFLARE_TUNNEL_TOKEN se usa también docker-compose.tunel.yml (modo túnel de Cloudflare)
+$SSH "$HOST" 'cd ~/redcell-app/src/deploy && F="-f docker-compose.yml"; grep -q "^CLOUDFLARE_TUNNEL_TOKEN=." ~/redcell-app/.env && F="$F -f docker-compose.tunel.yml"; docker compose --env-file ~/redcell-app/.env $F up -d --build --remove-orphans && docker compose --env-file ~/redcell-app/.env $F ps'

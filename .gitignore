@@ -6,6 +6,11 @@
 .env.*
 !.env.example
 
+# Token del túnel de Cloudflare (nunca al repositorio)
+cloudflared-token*
+*token*.txt
+tunnel-token*
+
 # Llaves SSH y certificados (nunca al repositorio)
 ssh-key-*
 *.key
