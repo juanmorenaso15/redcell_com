@@ -129,7 +129,7 @@ final class LectorFilasSoat {
                 continue;
             }
             if (SOLO_NUMEROS.matcher(limpia).matches() && (limpia.length() >= 5 || !limpia.matches("\\d+"))) {
-                continue; // continuación del número de póliza: «618925462», «99823934 -»
+                continue; // continuación del número de póliza: «123456789», «98765432 -»
             }
             if (!pasajerosLeidos && textos.isEmpty() && SOLO_ENTERO_CORTO.matcher(limpia).matches()) {
                 pasajerosLeidos = true; // el número de pasajeros va antes que la marca

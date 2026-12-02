@@ -724,7 +724,7 @@ public class PdfExtractorService {
         }).distinct().map(Pattern::quote).toList()) + ")S?(?![A-ZÑ])");
 
     private boolean esTextoNoPersona(String texto) {
-        // «SERRANO», «VINASCO» o «QUEVEDO» son apellidos: no contienen las palabras «SER», «VIN» ni «QUE».
+        // «SERNA», «VINCES» o «QUESADA» son apellidos: no contienen las palabras «SER», «VIN» ni «QUE».
         return PALABRAS_NO_PERSONA.matcher(texto).find();
     }
 

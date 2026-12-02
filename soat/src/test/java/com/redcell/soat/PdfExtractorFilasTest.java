@@ -147,15 +147,15 @@ class PdfExtractorFilasTest {
 
     @Test
     void unApellidoQueContieneUnaPalabraDeEtiquetaNoSeRechaza() {
-        // «SERRANO» contiene «SER»; antes se descartaba como si fuera texto de la póliza y el propietario quedaba vacío.
-        String enOrden = AXA_EN_ORDEN.replace("RIOS CASTRO, LUIS ALBERTO", "TORRES SERRANO, MARIA ELENA");
-        String porPosicion = AXA_POR_POSICION.replace("RIOS CASTRO, LUIS ALBERTO", "TORRES SERRANO, MARIA ELENA");
+        // «SERNA» contiene «SER»; antes se descartaba como si fuera texto de la póliza y el propietario quedaba vacío.
+        String enOrden = AXA_EN_ORDEN.replace("RIOS CASTRO, LUIS ALBERTO", "TORRES SERNA, MARIA ELENA");
+        String porPosicion = AXA_POR_POSICION.replace("RIOS CASTRO, LUIS ALBERTO", "TORRES SERNA, MARIA ELENA");
 
         assertThat(extractor.analizarTextos(porPosicion, enOrden).getPropietario())
-                .isEqualTo("TORRES SERRANO, MARIA ELENA");
+                .isEqualTo("TORRES SERNA, MARIA ELENA");
         // Y también sin la lectura por filas (método por etiquetas).
         assertThat(extractor.analizarTextos(porPosicion, "").getPropietario())
-                .isEqualTo("TORRES SERRANO, MARIA ELENA");
+                .isEqualTo("TORRES SERNA, MARIA ELENA");
     }
 
     @Test
