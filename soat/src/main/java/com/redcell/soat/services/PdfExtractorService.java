@@ -36,7 +36,8 @@ public class PdfExtractorService {
     public Poliza extraerDatosPdf(byte[] contenido) {
         turnos.acquireUninterruptibly();
         try {
-            return analizar(leerTexto(contenido));
+            Textos textos = leerTextos(contenido);
+            return analizarTextos(textos.porPosicion(), textos.enOrden());
         } finally {
             turnos.release();
         }
@@ -48,16 +49,20 @@ public class PdfExtractorService {
         return inicio.contains("%PDF-");
     }
 
-    private String leerTexto(byte[] contenido) {
+    /**
+     * El mismo PDF se lee de dos maneras: ordenado por posición (lo que usan los extractores por etiqueta)
+     * y en el orden en que el PDF dibuja el texto, que no mezcla las columnas vecinas (ver {@link LectorFilasSoat}).
+     */
+    private record Textos(String porPosicion, String enOrden) {
+    }
+
+    private Textos leerTextos(byte[] contenido) {
         try {
             if (!esPdf(contenido)) {
                 throw new NegocioException("Solo se permiten archivos en formato PDF");
             }
             try (PDDocument document = Loader.loadPDF(contenido)) {
-                PDFTextStripper stripper = new TextoAcotado();
-                stripper.setSortByPosition(true);
-                stripper.setEndPage(MAX_PAGINAS);
-                return stripper.getText(document);
+                return new Textos(extraerTexto(document, true), extraerTexto(document, false));
             }
         } catch (NegocioException e) {
             throw e;
@@ -65,6 +70,13 @@ public class PdfExtractorService {
             log.warn("No se pudo leer el PDF", e);
             throw new NegocioException("No se pudo leer el PDF. Verifica que no esté dañado ni protegido.");
         }
+    }
+
+    private String extraerTexto(PDDocument document, boolean ordenarPorPosicion) throws IOException {
+        PDFTextStripper stripper = new TextoAcotado();
+        stripper.setSortByPosition(ordenarPorPosicion);
+        stripper.setEndPage(MAX_PAGINAS);
+        return stripper.getText(document);
     }
 
     private static final class TextoAcotado extends PDFTextStripper {
@@ -82,9 +94,10 @@ public class PdfExtractorService {
         }
     }
 
-    private Poliza analizar(String texto) {
+    /** Lee los datos desde los dos textos del PDF (ver {@link Textos}); público para poder probarlo sin PDF. */
+    public Poliza analizarTextos(String textoPorPosicion, String textoEnOrden) {
         // Las "palabras" enormes no aportan datos y disparan el coste de las expresiones regulares.
-        String textoLimpio = limpiarTexto(texto).replaceAll("\\S{100,}", " ");
+        String textoLimpio = limpiarTexto(textoPorPosicion).replaceAll("\\S{100,}", " ");
 
         Poliza poliza = new Poliza();
         String textoMayus = normalizarSinTildes(textoLimpio.toUpperCase());
@@ -106,7 +119,64 @@ public class PdfExtractorService {
             throw new NegocioException("Aseguradora no reconocida.");
         }
 
+        aplicarLecturaPorFilas(textoEnOrden, poliza, "LA PREVISORA S.A.".equals(poliza.getAseguradora()));
         return poliza;
+    }
+
+    /**
+     * Corrige con la lectura por filas lo que el método por etiquetas no pudo leer o leyó mal.
+     * Si el PDF no tiene el formato esperado no cambia nada.
+     */
+    private void aplicarLecturaPorFilas(String textoEnOrden, Poliza poliza, boolean esPrevisora) {
+        LectorFilasSoat.Lectura lectura = LectorFilasSoat.leerBloqueDeValores(textoEnOrden);
+        if (lectura != null) {
+            poliza.setPlaca(lectura.placa());
+            poliza.setTipoVehiculo(tipoDesdeClase(lectura.clase()));
+            if (lectura.cilindraje() != null) {
+                poliza.setCilindraje(lectura.cilindraje());
+            }
+            if (lectura.marca() != null) {
+                poliza.setMarcaLinea(combinarMarcaLinea(lectura.marca(), lectura.linea()));
+            }
+            if (lectura.capacidadToneladas() != null) {
+                poliza.setCapacidadToneladas(lectura.capacidadToneladas());
+            }
+            if (lectura.propietario() != null) {
+                poliza.setPropietario(lectura.propietario());
+            }
+            if (lectura.documento() != null) {
+                poliza.setDocumento(lectura.documento());
+                poliza.setTipoDocumento(lectura.tipoDocumento());
+            }
+            if (lectura.telefono() != null) {
+                poliza.setTelefono(lectura.telefono());
+            }
+            if (lectura.modelo() != null) {
+                poliza.setEdadVehiculo(calcularEdadDesdeModelo(lectura.modelo(), poliza.getDesde()));
+            }
+            return;
+        }
+
+        if (esPrevisora) {
+            String[] marcaLinea = LectorFilasSoat.leerMarcaLineaEtiquetadas(textoEnOrden);
+            if (marcaLinea != null) {
+                poliza.setMarcaLinea(combinarMarcaLinea(marcaLinea[0], marcaLinea[1]));
+            }
+        }
+    }
+
+    /** Tipo para la tarifa a partir de la clase impresa; si no se reconoce se guarda tal cual para no dejarlo vacío. */
+    private String tipoDesdeClase(String clase) {
+        if (Pattern.compile("\\bMOTOCICLETAS?\\b").matcher(clase).find()) {
+            return "MOTO";
+        }
+        Poliza temporal = new Poliza();
+        extraerTipoVehiculo(clase, temporal);
+        if (temporal.getTipoVehiculo() == null) {
+            log.warn("Clase de vehículo sin tarifa conocida: {}", clase);
+            return clase;
+        }
+        return temporal.getTipoVehiculo();
     }
 
     private String limpiarTexto(String texto) {
@@ -431,7 +501,7 @@ public class PdfExtractorService {
         Matcher patronAntesModelo = Pattern.compile("\\b(\\d{1,2}(?:\\.\\d{3})|\\d{2,4})\\b.{0,40}?\\b((?:19|20)\\d{2})\\b").matcher(upper);
         while (patronAntesModelo.find()) {
             int valor = parsearEnteroConMiles(patronAntesModelo.group(1));
-            if (valor >= 50 && valor <= 15000) {
+            if (valor >= 50 && valor <= 15000 && !esAnioVehiculoOFecha(valor)) {
                 return valor;
             }
         }
@@ -612,7 +682,9 @@ public class PdfExtractorService {
                 limite = pos;
             }
         }
-        String zonaSuperior = upper.substring(0, limite);
+        // Las etiquetas del tomador van antes de su nombre: lo que está arriba (clase del vehículo, etc.) no es el nombre.
+        int inicioZona = upper.indexOf("APELLIDOS Y NOMBRES");
+        String zonaSuperior = upper.substring(inicioZona >= 0 && inicioZona < limite ? inicioZona : 0, limite);
 
         Matcher mGlobal = Pattern.compile(
                 "([A-ZÑ]{2,}(?:\\s+[A-ZÑ]{2,}){1,2}\\s*,\\s*[A-ZÑ]{2,}(?:\\s+[A-ZÑ]{2,}){0,2})"
@@ -631,8 +703,9 @@ public class PdfExtractorService {
         return texto.replaceFirst("^(?:DEL\\s+)?(?:[A-ZÑ]*OMADOR\\s+)+", "").trim();
     }
 
-    private boolean esTextoNoPersona(String texto) {
-        String[] prohibidas = {
+    /** Palabras de la póliza que no pueden formar parte de un nombre (completas, con plural opcional). */
+    private static final Pattern PALABRAS_NO_PERSONA = Pattern.compile(
+            "(?<![A-ZÑ])(?:" + String.join("|", java.util.Arrays.stream(new String[] {
             "APELLIDOS", "NOMBRES", "TOMADOR", "TIPO DE DOCUMENTO", "NUMERO DE DOCUMENTO",
             "NO. DE DOCUMENTO", "CIUDAD", "RESIDENCIA", "EXPEDICION", "TELEFONO",
             "FECHA", "VIGENCIA", "POLIZA", "SOAT", "RUNT", "GASTOS", "MEDICOS",
@@ -648,13 +721,11 @@ public class PdfExtractorService {
             "MEDELLIN", "BARRANQUILLA", "CARTAGENA", "ARMENIA", "PEREIRA",
             "MOTOR", "CHASIS", "SERIE", "VIN", "CARROCERIA", "SEDAN", "PASAJEROS",
             "CILINDRAJE", "MODELO", "PLACA", "SERVICIO", "CLASE", "LINEA", "MARCA"
-        };
-        for (String p : prohibidas) {
-            if (texto.contains(p)) {
-                return true;
-            }
-        }
-        return false;
+        }).distinct().map(Pattern::quote).toList()) + ")S?(?![A-ZÑ])");
+
+    private boolean esTextoNoPersona(String texto) {
+        // «SERRANO», «VINASCO» o «QUEVEDO» son apellidos: no contienen las palabras «SER», «VIN» ni «QUE».
+        return PALABRAS_NO_PERSONA.matcher(texto).find();
     }
 
     private String normalizarNombre(String raw) {
