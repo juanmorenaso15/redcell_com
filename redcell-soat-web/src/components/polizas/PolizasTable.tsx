@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type MouseEvent } from 'react';
 import {
   ChevronDown,
   ChevronLeft,
@@ -125,6 +125,18 @@ export function PolizasTable({
   const desdeRegistro = totalCount === 0 ? 0 : page * pageSize + 1;
   const hastaRegistro = Math.min((page + 1) * pageSize, totalCount);
   const paginasVisibles = generarPaginasVisibles(page, totalPages);
+
+  /** Tocar cualquier parte de la fila abre el detalle; los botones de la fila siguen haciendo lo suyo. */
+  const abrirDetalleDesdeFila = (e: MouseEvent<HTMLTableRowElement>, poliza: Poliza) => {
+    if ((e.target as HTMLElement).closest('button, a, input, select, textarea, label')) {
+      return;
+    }
+    // Si la persona estaba seleccionando texto (para copiar una placa, por ejemplo), no se abre.
+    if (window.getSelection()?.toString()) {
+      return;
+    }
+    onView(poliza);
+  };
 
   const ejecutarBusqueda = () => {
     if (busquedaInput !== search) {
@@ -320,7 +332,11 @@ export function PolizasTable({
               polizas.map((p) => {
                 const vigente = esPolizaVigente(p, hoyStr);
                 return (
-                  <tr key={p.id} className="hover:bg-[#F8FAFC]">
+                  <tr
+                    key={p.id}
+                    onClick={(e) => abrirDetalleDesdeFila(e, p)}
+                    className="hover:bg-[#F8FAFC] cursor-pointer"
+                  >
                     <td className="py-3.5 px-4">
                       <div className="font-bold text-[#0F172A] inline-flex items-center gap-1.5">
                         {p.placa}

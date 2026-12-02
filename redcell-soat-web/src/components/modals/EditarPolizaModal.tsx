@@ -233,15 +233,14 @@ export function EditarPolizaModal({ poliza, onClose, onSave }: EditarPolizaModal
         className="bg-white rounded-2xl border border-[#E2E8F0] w-full max-w-2xl p-6 shadow-sm mx-auto"
         style={{ maxHeight: '90vh', overflowY: 'auto' }}
       >
-        <div className="relative pb-4 border-b border-[#E2E8F0] text-center mb-4">
-          <button
-            type="button"
-            onClick={onClose}
-            className="text-[#64748B] bg-transparent border-0 cursor-pointer"
-            style={{ position: 'absolute', right: 0, top: 0 }}
-          >
+        {/* La X acompaña al desplazamiento: al bajar por el formulario no hay que volver arriba para cerrar */}
+        <div className="modal-cerrar">
+          <button type="button" onClick={onClose} aria-label="Cerrar edición" className="modal-cerrar-boton">
             <X size={18} />
           </button>
+        </div>
+
+        <div className="modal-encabezado-con-cierre modal-encabezado-centrado pb-4 border-b border-[#E2E8F0] text-center mb-4">
           <h2 className="text-lg font-bold m-0 font-headline">
             Editar SOAT completo · {poliza.placa}
           </h2>

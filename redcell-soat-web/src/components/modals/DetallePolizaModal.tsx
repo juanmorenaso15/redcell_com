@@ -253,8 +253,15 @@ export function DetallePolizaModal({
         }}
         className="bg-white rounded-2xl border border-[#E2E8F0] w-full max-w-4xl shadow-2xl mx-auto"
       >
+        {/* La X acompaña al desplazamiento: al bajar por el detalle no hay que volver arriba para cerrar */}
+        <div className="modal-cerrar">
+          <button type="button" onClick={onClose} aria-label="Cerrar detalle" className="modal-cerrar-boton">
+            <X size={17} />
+          </button>
+        </div>
+
         {/* Encabezado */}
-        <div className="flex items-start justify-between gap-3 pb-3.5 border-b border-[#E2E8F0]">
+        <div className="modal-encabezado-con-cierre flex items-start justify-between gap-3 pb-3.5 border-b border-[#E2E8F0]">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 text-lg sm:text-2xl font-bold text-[#0F172A] font-headline">
@@ -279,14 +286,6 @@ export function DetallePolizaModal({
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Cerrar detalle"
-            className="p-2 rounded-lg border border-[#E2E8F0] bg-white text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC] cursor-pointer shrink-0"
-          >
-            <X size={17} />
-          </button>
         </div>
 
         {/* Resumen financiero */}

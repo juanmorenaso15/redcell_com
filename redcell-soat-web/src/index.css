@@ -340,6 +340,52 @@ a {
   }
 }
 
+/* Botón de cerrar de las ventanas (detalle y editar): se queda visible mientras se baja por el contenido.
+   La barra mide 0 de alto y es "sticky" dentro de la ventana que se desplaza; el botón sobresale hacia abajo. */
+.modal-cerrar {
+  position: sticky;
+  top: 0.75rem;
+  z-index: 10;
+  display: flex;
+  justify-content: flex-end;
+  height: 0;
+}
+
+.modal-cerrar-boton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  border: 1px solid var(--border-color);
+  border-radius: 0.5rem;
+  background: var(--bg-surface);
+  color: var(--text-muted);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.16);
+  cursor: pointer;
+}
+
+.modal-cerrar-boton:hover {
+  background: var(--bg-app);
+  color: var(--color-neutral);
+}
+
+.modal-cerrar-boton:focus-visible {
+  outline: 2px solid #0E3B72;
+  outline-offset: 2px;
+}
+
+/* Deja libre el lugar de la X para que el título no quede debajo de ella */
+.modal-encabezado-con-cierre {
+  padding-right: 3rem;
+}
+
+.modal-encabezado-centrado {
+  padding-left: 3rem;
+}
+
 /* Layout & display */
 .min-h-screen { min-height: 100vh; }
 .flex { display: flex; }
