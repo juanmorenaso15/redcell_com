@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { StickyNote } from 'lucide-react';
+import { Check, Plus, StickyNote } from 'lucide-react';
 import { api } from '../../services/api';
 import type { Poliza } from '../../types/soat';
 import { alertasSwal } from '../../utils/alerts';
+import { SUGERENCIAS_NOTAS, agregarFrase, frasePresente, quitarFrase } from '../../utils/notasSugeridas';
 
 export const MAX_NOTAS = 2000;
 
@@ -19,6 +20,21 @@ export function NotasSeccion({ polizaId, notasGuardadas, onGuardada }: NotasSecc
   const [guardando, setGuardando] = useState(false);
 
   const hayCambios = texto.trim() !== (notasGuardadas ?? '').trim();
+  const filas = Math.min(8, Math.max(3, texto.split('\n').length + 1));
+
+  /** Un toque agrega la frase a la nota; otro toque sobre la misma la quita. */
+  const alternarFrase = (frase: string) => {
+    if (frasePresente(texto, frase)) {
+      setTexto(quitarFrase(texto, frase));
+      return;
+    }
+    const nuevo = agregarFrase(texto, frase);
+    if (nuevo.length > MAX_NOTAS) {
+      void alertasSwal.toast('warning', `La nota no puede pasar de ${MAX_NOTAS} caracteres`);
+      return;
+    }
+    setTexto(nuevo);
+  };
 
   const guardar = async () => {
     setGuardando(true);
@@ -39,38 +55,71 @@ export function NotasSeccion({ polizaId, notasGuardadas, onGuardada }: NotasSecc
   };
 
   return (
-    <div className="border border-[#E2E8F0] rounded-xl px-4 py-2.5 bg-[#F8FAFC] mb-4">
-      <label
-        htmlFor={`notas-poliza-${polizaId}`}
-        className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[#0F172A] mb-1.5"
-      >
-        <StickyNote size={13} className="text-[#D97706] shrink-0" />
-        Notas
-      </label>
-
-      <textarea
-        id={`notas-poliza-${polizaId}`}
-        value={texto}
-        onChange={(e) => setTexto(e.target.value)}
-        maxLength={MAX_NOTAS}
-        rows={3}
-        placeholder="Escribe aquí cualquier dato extra de este SOAT: por ejemplo, que el propietario es otra persona."
-        className="w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-xs sm:text-sm text-[#0F172A] placeholder:text-[#94A3B8] resize-y focus:outline-none focus:border-[#0E3B72]"
-      />
-
-      <div className="flex flex-wrap items-center justify-between gap-2 mt-1.5">
-        <span className="text-[11px] text-[#64748B]">
-          {texto.length}/{MAX_NOTAS} · Solo las ve el equipo; no se envían al cliente.
+    <section aria-labelledby={`notas-titulo-${polizaId}`} className="notas-seccion">
+      <header className="notas-encabezado">
+        <div className="notas-encabezado-texto">
+          <span className="notas-icono">
+            <StickyNote size={15} />
+          </span>
+          <div className="min-w-0">
+            <h3 id={`notas-titulo-${polizaId}`} className="notas-titulo">
+              Notas
+            </h3>
+            <p className="notas-subtitulo">Solo las ve el equipo; no se envían al cliente.</p>
+          </div>
+        </div>
+        <span className="notas-contador">
+          {texto.length}/{MAX_NOTAS}
         </span>
-        <button
-          type="button"
-          disabled={!hayCambios || guardando}
-          onClick={guardar}
-          className="inline-flex items-center justify-center px-3.5 py-1.5 rounded-lg bg-[#0F172A] hover:bg-[#1E293B] text-white text-xs font-semibold border-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          {guardando ? 'Guardando…' : 'Guardar notas'}
-        </button>
+      </header>
+
+      <div className="notas-cuerpo">
+        <div className="notas-grupos">
+          {SUGERENCIAS_NOTAS.map((grupo) => (
+            <div key={grupo.titulo} className={`notas-grupo notas-grupo--${grupo.tono}`}>
+              <span className="notas-grupo-titulo">{grupo.titulo}</span>
+              <div className="notas-frases">
+                {grupo.frases.map((frase) => {
+                  const elegida = frasePresente(texto, frase);
+                  return (
+                    <button
+                      key={frase}
+                      type="button"
+                      aria-pressed={elegida}
+                      title={elegida ? 'Quitar de la nota' : 'Agregar a la nota'}
+                      onClick={() => alternarFrase(frase)}
+                      className="notas-frase"
+                    >
+                      {elegida ? <Check size={12} /> : <Plus size={12} />}
+                      {frase}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <textarea
+          id={`notas-poliza-${polizaId}`}
+          aria-label="Notas de la póliza"
+          value={texto}
+          onChange={(e) => setTexto(e.target.value)}
+          maxLength={MAX_NOTAS}
+          rows={filas}
+          placeholder="Toca una frase de arriba o escribe aquí cualquier dato extra de este SOAT: por ejemplo, que el propietario es otra persona."
+          className="notas-texto"
+        />
+
+        <div className="notas-pie">
+          <span className="notas-ayuda">
+            {hayCambios ? 'Tienes cambios sin guardar.' : 'Toca una frase otra vez para quitarla.'}
+          </span>
+          <button type="button" disabled={!hayCambios || guardando} onClick={guardar} className="notas-guardar">
+            {guardando ? 'Guardando…' : 'Guardar notas'}
+          </button>
+        </div>
       </div>
-    </div>
+    </section>
   );
 }
