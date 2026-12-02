@@ -7,6 +7,7 @@ import {
   Pencil,
   RotateCcw,
   Search,
+  StickyNote,
   Trash2,
 } from 'lucide-react';
 import type { Poliza } from '../../types/soat';
@@ -321,7 +322,14 @@ export function PolizasTable({
                 return (
                   <tr key={p.id} className="hover:bg-[#F8FAFC]">
                     <td className="py-3.5 px-4">
-                      <div className="font-bold text-[#0F172A]">{p.placa}</div>
+                      <div className="font-bold text-[#0F172A] inline-flex items-center gap-1.5">
+                        {p.placa}
+                        {p.notas?.trim() && (
+                          <span title="Tiene notas" aria-label="Esta póliza tiene notas">
+                            <StickyNote size={13} className="text-[#D97706]" />
+                          </span>
+                        )}
+                      </div>
                       <div className="text-xs text-[#64748B]">{p.marcaLinea || p.tipoVehiculo}</div>
                     </td>
                     <td className="py-3.5 px-4">

@@ -127,6 +127,7 @@ function resolverPolizaParaAlerta(
     activo: true,
     telefono: alerta.telefono ?? null,
     email: alerta.email ?? null,
+    notas: null,
   };
 }
 
@@ -285,6 +286,14 @@ export function DashboardPage({ onUnauthorized }: DashboardPageProps) {
       `Uso de plataforma: ${formatCOP(actualizada.usoPlataforma)} · Total: ${formatCOP(actualizada.totalPagar)}`
     );
     await cargarDatos();
+  };
+
+  /** Refleja las notas recién guardadas en el detalle abierto y en las listas, sin recargar todo. */
+  const handleNotasGuardadas = (actualizada: Poliza) => {
+    const conNotas = (p: Poliza) => (p.id === actualizada.id ? { ...p, notas: actualizada.notas } : p);
+    setViewingPoliza((actual) => (actual ? conNotas(actual) : actual));
+    setPolizas((lista) => lista.map(conNotas));
+    setTodasPolizasActivas((lista) => lista.map(conNotas));
   };
 
   const handleEliminar = async (poliza: Poliza) => {
@@ -959,6 +968,7 @@ export function DashboardPage({ onUnauthorized }: DashboardPageProps) {
         onEdit={(p) => setEditingPoliza(p)}
         onMarkWhatsappSent={handleMarkWhatsappSent}
         onSendEmail={handleEnviarEmailManual}
+        onNotasGuardadas={handleNotasGuardadas}
       />
 
       <EditarPolizaModal

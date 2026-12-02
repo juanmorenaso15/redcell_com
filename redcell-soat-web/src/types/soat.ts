@@ -18,6 +18,7 @@ export interface Poliza {
   activo: boolean;
   telefono: string | null;
   email: string | null;
+  notas: string | null;
 }
 
 export interface PolizaUpdateDTO {

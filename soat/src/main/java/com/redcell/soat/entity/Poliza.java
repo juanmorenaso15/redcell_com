@@ -72,4 +72,8 @@ public class Poliza {
 
     @Column(name = "email")
     private String email;
+
+    /** Notas internas de los operadores; no se envían a los clientes. */
+    @Column(name = "notas", length = 2000)
+    private String notas;
 }

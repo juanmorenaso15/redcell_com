@@ -141,6 +141,12 @@ public class PolizaService {
     public Poliza guardarOActualizarPoliza(Poliza nuevaPoliza) {
         List<Poliza> polizasAnteriores = polizaRepository.findByPlaca(nuevaPoliza.getPlaca());
 
+        // Las notas son del vehículo, no de un SOAT: al renovar pasan a la póliza nueva.
+        polizasAnteriores.stream()
+                .filter(a -> a.getNotas() != null && !a.getNotas().isBlank())
+                .max(java.util.Comparator.comparing(Poliza::getId))
+                .ifPresent(a -> nuevaPoliza.setNotas(a.getNotas()));
+
         if (!polizasAnteriores.isEmpty()) {
             for (Poliza antigua : polizasAnteriores) {
                 antigua.setActivo(false);
@@ -226,6 +232,16 @@ public class PolizaService {
         }
 
         return polizaRepository.save(poliza);
+    }
+
+    /** Guarda las notas de la póliza (texto vacío las borra) y devuelve la póliza actualizada. */
+    @Transactional
+    public Poliza guardarNotas(Long id, String notas, String actor) {
+        obtenerPorId(id);
+        String limpio = notas == null ? "" : notas.replace("\r\n", "\n").replaceAll("[\\p{Cntrl}&&[^\\n\\t]]", "").strip();
+        polizaRepository.actualizarNotas(id, limpio.isEmpty() ? null : limpio);
+        log.info("Notas de la póliza {} {} por {}", id, limpio.isEmpty() ? "borradas" : "actualizadas", Correos.enmascarar(actor));
+        return polizaRepository.findById(id).orElseThrow();
     }
 
     /** El correo y el teléfono son el destino de los avisos: queda constancia de quién los cambia. */

@@ -201,6 +201,15 @@ export const api = {
     return handleResponse<Poliza>(res);
   },
 
+  guardarNotas: async (id: number, notas: string): Promise<Poliza> => {
+    const res = await fetch(`${API_URL}/api/polizas/${id}/notas`, {
+      method: 'PATCH',
+      headers: getHeaders(true),
+      body: JSON.stringify({ notas }),
+    });
+    return handleResponse<Poliza>(res);
+  },
+
   // PDF originales de las pólizas
   listarDocumentos: async (polizaId: number): Promise<PolizaDocumento[]> => {
     const res = await fetch(`${API_URL}/api/polizas/${polizaId}/documentos`, {

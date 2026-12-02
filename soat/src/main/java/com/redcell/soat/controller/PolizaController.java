@@ -17,6 +17,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -28,6 +29,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import com.redcell.soat.dto.AlertaRecordatorioDTO;
 import com.redcell.soat.dto.ApiResponse;
+import com.redcell.soat.dto.NotasPolizaDTO;
 import com.redcell.soat.dto.NotificacionRequest;
 import com.redcell.soat.dto.PolizaUpdateDTO;
 import com.redcell.soat.entity.HistorialRecordatorioSoat;
@@ -149,6 +151,14 @@ public class PolizaController {
             Authentication auth) {
         Poliza actualizada = polizaService.actualizar(id, dto, auth.getName());
         return ResponseEntity.ok(actualizada);
+    }
+
+    @PatchMapping("/{id}/notas")
+    public ResponseEntity<Poliza> guardarNotas(
+            @PathVariable Long id,
+            @Valid @RequestBody NotasPolizaDTO dto,
+            Authentication auth) {
+        return ResponseEntity.ok(polizaService.guardarNotas(id, dto.getNotas(), auth.getName()));
     }
 
     @DeleteMapping("/{id}")

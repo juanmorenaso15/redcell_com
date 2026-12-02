@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import type { AlertaRecordatorio, Poliza } from '../../types/soat';
+import { NotasSeccion } from './NotasSeccion';
 import { PdfOriginalSeccion } from './PdfOriginalSeccion';
 
 interface DetallePolizaModalProps {
@@ -25,6 +26,7 @@ interface DetallePolizaModalProps {
   onEdit: (poliza: Poliza) => void;
   onMarkWhatsappSent?: (polizaId: number, tipo: string) => Promise<void>;
   onSendEmail?: (poliza: Poliza) => Promise<void>;
+  onNotasGuardadas?: (poliza: Poliza) => void;
 }
 
 const EMOJI = {
@@ -171,6 +173,7 @@ export function DetallePolizaModal({
   onEdit,
   onMarkWhatsappSent,
   onSendEmail,
+  onNotasGuardadas,
 }: DetallePolizaModalProps) {
   const [copiado, setCopiado] = useState(false);
   const [enviandoCorreo, setEnviandoCorreo] = useState(false);
@@ -460,6 +463,13 @@ export function DetallePolizaModal({
             </div>
           )}
         </div>
+
+        <NotasSeccion
+          key={poliza.id}
+          polizaId={poliza.id}
+          notasGuardadas={poliza.notas}
+          onGuardada={(actualizada) => onNotasGuardadas?.(actualizada)}
+        />
 
         {/* Acciones inferiores */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-3 border-t border-[#E2E8F0]">
