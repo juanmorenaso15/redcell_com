@@ -21,6 +21,10 @@ RUN useradd --system --uid 10001 --no-create-home app
 
 COPY --from=build /app/target/*.jar app.jar
 
+# Carpeta de los PDF originales (volumen); debe ser del usuario que ejecuta la aplicación
+RUN mkdir -p /data/pdfs && chown -R app:app /data
+VOLUME /data/pdfs
+
 USER app
 
 EXPOSE 8080

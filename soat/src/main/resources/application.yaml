@@ -49,6 +49,9 @@ jwt:
   expiration-minutes: ${JWT_EXPIRATION_MINUTES:600}
 
 app:
+  pdf:
+    # Carpeta donde se guardan los PDF originales de las pólizas (en el servidor: un volumen).
+    directorio: ${PDF_DIR:./data/pdfs}
   cors:
     # Orígenes del frontend, separados por coma.
     allowed-origins: ${CORS_ALLOWED_ORIGINS:https://redcell-web.pulsegym2026.workers.dev,http://localhost:*,http://127.0.0.1:*}

@@ -32,12 +32,14 @@ import com.redcell.soat.dto.NotificacionRequest;
 import com.redcell.soat.dto.PolizaUpdateDTO;
 import com.redcell.soat.entity.HistorialRecordatorioSoat;
 import com.redcell.soat.entity.Poliza;
+import com.redcell.soat.exception.NegocioException;
 import com.redcell.soat.security.Correos;
 import com.redcell.soat.security.LimitadorSolicitudes;
 import com.redcell.soat.security.Roles;
 import com.redcell.soat.services.AlertaRecordatorioService;
 import com.redcell.soat.services.NotificacionSoatService;
 import com.redcell.soat.services.PdfExtractorService;
+import com.redcell.soat.services.PolizaDocumentoService;
 import com.redcell.soat.services.PolizaService;
 import com.redcell.soat.services.RecordatorioSoatScheduler;
 
@@ -58,21 +60,31 @@ public class PolizaController {
     private final RecordatorioSoatScheduler recordatorioSoatScheduler;
     private final AlertaRecordatorioService alertaRecordatorioService;
     private final LimitadorSolicitudes limitador;
+    private final PolizaDocumentoService documentoService;
 
     @PostMapping("/upload")
-    public ResponseEntity<ApiResponse> subirPdf(@RequestParam("file") MultipartFile file) {
+    public ResponseEntity<ApiResponse> subirPdf(@RequestParam("file") MultipartFile file, Authentication auth) {
         if (file == null || file.isEmpty()) {
             return ResponseEntity.badRequest().body(new ApiResponse("El archivo está vacío"));
         }
 
+        byte[] contenido;
+        try {
+            contenido = file.getBytes();
+        } catch (java.io.IOException e) {
+            throw new NegocioException("No se pudo leer el archivo recibido");
+        }
+
         // El contenido decide: el nombre y el Content-Type los pone el cliente.
-        Poliza poliza = pdfExtractorService.extraerDatosPdf(file);
+        Poliza poliza = pdfExtractorService.extraerDatosPdf(contenido);
 
         if (poliza.getPlaca() == null || poliza.getPlaca().isBlank()) {
             return ResponseEntity.badRequest().body(new ApiResponse("No se pudo extraer la placa del PDF. Verifica el formato."));
         }
 
-        Poliza guardada = polizaService.guardarOActualizarPoliza(poliza);
+        // Guarda la póliza y el PDF original en una sola operación.
+        Poliza guardada = documentoService.guardarPolizaConPdf(
+                poliza, contenido, file.getOriginalFilename(), auth.getName());
 
         String avisoTarifa = (guardada.getPrecioSoat() == null)
                 ? " (Revisa los datos del vehículo para completar el cálculo de tarifa)."

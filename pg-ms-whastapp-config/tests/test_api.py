@@ -1,0 +1,214 @@
+"""Pruebas de la API sin red y sin Chrome: se llama a la app ASGI en proceso y el cliente de
+WhatsApp se sustituye por uno falso (no se ejecutan los eventos de arranque)."""
+import asyncio
+import importlib
+import json
+import os
+import sys
+import tempfile
+import unittest
+
+CLAVE = "clave-de-prueba-con-mas-de-24-caracteres"
+TMP = tempfile.mkdtemp(prefix="wa-test-")
+os.environ["CHROME_PROFILE_DIR"] = os.path.join(TMP, "perfil")
+os.environ["QR_PATH"] = os.path.join(TMP, "data", "qr.png")
+os.environ["WHATSAPP_API_KEY"] = CLAVE
+os.environ.pop("ENABLE_DEBUG_ENDPOINTS", None)
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+class ClienteFalso:
+    def __init__(self):
+        self.logged_in = True
+        self.reiniciando = False
+        self.driver = None
+        self.enviados = []
+        self.fallo = None
+        self.reinicios = 0
+
+    def estado(self):
+        return {"logged_in": self.logged_in, "iniciado": True, "reiniciando": self.reiniciando, "qr_disponible": False}
+
+    def enviar_mensaje(self, telefono, mensaje):
+        if self.fallo:
+            raise RuntimeError(self.fallo)
+        self.enviados.append((telefono, mensaje))
+        return {"success": True}
+
+    def solicitar_codigo(self, telefono, pais="Colombia"):
+        return "ABCD-1234"
+
+    def reiniciar_sesion(self):
+        self.reinicios += 1
+
+
+def cargar_app(debug=False):
+    if debug:
+        os.environ["ENABLE_DEBUG_ENDPOINTS"] = "true"
+    else:
+        os.environ.pop("ENABLE_DEBUG_ENDPOINTS", None)
+    for nombre in [n for n in sys.modules if n == "src" or n.startswith("src.")]:
+        del sys.modules[nombre]
+    principal = importlib.import_module("src.main")
+    principal.client = ClienteFalso()
+    return principal
+
+
+async def _llamar(app, metodo, ruta, cabeceras=None, cuerpo=None):
+    datos = b"" if cuerpo is None else json.dumps(cuerpo).encode()
+    cab = {"content-type": "application/json", "content-length": str(len(datos)), **(cabeceras or {})}
+    scope = {
+        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": metodo, "scheme": "http",
+        "path": ruta, "raw_path": ruta.encode(), "query_string": b"", "root_path": "",
+        "headers": [(k.lower().encode(), v.encode()) for k, v in cab.items()],
+        "client": ("127.0.0.1", 1), "server": ("prueba", 80),
+    }
+    enviado = False
+    estado, cabeceras_resp, partes = 0, {}, []
+
+    async def receive():
+        nonlocal enviado
+        if not enviado:
+            enviado = True
+            return {"type": "http.request", "body": datos, "more_body": False}
+        await asyncio.sleep(3600)
+
+    async def send(mensaje):
+        nonlocal estado
+        if mensaje["type"] == "http.response.start":
+            estado = mensaje["status"]
+            cabeceras_resp.update({k.decode().lower(): v.decode() for k, v in mensaje["headers"]})
+        elif mensaje["type"] == "http.response.body":
+            partes.append(mensaje.get("body", b""))
+
+    await app(scope, receive, send)
+    return estado, cabeceras_resp, b"".join(partes)
+
+
+def llamar(app, metodo, ruta, **kw):
+    return asyncio.run(_llamar(app, metodo, ruta, **kw))
+
+
+CON_CLAVE = {"X-API-Key": CLAVE}
+
+
+class PruebasApi(unittest.TestCase):
+    def setUp(self):
+        self.m = cargar_app()
+        self.app = self.m.app
+
+    def test_health_esta_abierto_y_no_toca_selenium(self):
+        estado, _, cuerpo = llamar(self.app, "GET", "/health")
+        self.assertEqual(estado, 200)
+        self.assertEqual(json.loads(cuerpo), {"status": "UP"})
+
+    def test_rutas_exigen_clave(self):
+        for metodo, ruta in (("GET", "/status"), ("GET", "/qr"), ("POST", "/enviar"), ("POST", "/codigo"),
+                             ("POST", "/reiniciar-sesion")):
+            self.assertEqual(llamar(self.app, metodo, ruta)[0], 401, ruta)
+            self.assertEqual(llamar(self.app, metodo, ruta, cabeceras={"X-API-Key": "mala"})[0], 401, ruta)
+        self.assertEqual(llamar(self.app, "GET", "/status", cabeceras=CON_CLAVE)[0], 200)
+
+    def test_falla_cerrada_sin_clave_configurada(self):
+        anterior = os.environ["WHATSAPP_API_KEY"]
+        try:
+            for valor in ("", "corta"):
+                os.environ["WHATSAPP_API_KEY"] = valor
+                self.assertEqual(llamar(self.app, "GET", "/status", cabeceras={"X-API-Key": valor or "x"})[0], 503)
+        finally:
+            os.environ["WHATSAPP_API_KEY"] = anterior
+
+    def test_documentacion_y_debug_ocultos(self):
+        for ruta in ("/docs", "/redoc", "/openapi.json", "/debug/html", "/debug/screenshot"):
+            self.assertEqual(llamar(self.app, "GET", ruta, cabeceras=CON_CLAVE)[0], 404, ruta)
+
+    def test_debug_solo_si_se_habilita(self):
+        m = cargar_app(debug=True)
+        try:
+            self.assertEqual(llamar(m.app, "GET", "/debug/screenshot")[0], 401)
+            self.assertEqual(llamar(m.app, "GET", "/debug/screenshot", cabeceras=CON_CLAVE)[0], 409)
+            self.assertEqual(llamar(m.app, "GET", "/debug/html", cabeceras=CON_CLAVE)[0], 404)  # eliminado
+        finally:
+            cargar_app()
+
+    def test_enviar_valida_entrada(self):
+        malos = [{"telefono": "123", "mensaje": "hola"}, {"telefono": "57300123456a", "mensaje": "hola"},
+                 {"telefono": "573001234567&text=x", "mensaje": "hola"}, {"telefono": "573001234567", "mensaje": ""},
+                 {"telefono": "573001234567", "mensaje": "x" * 4097}, {"mensaje": "hola"}]
+        for cuerpo in malos:
+            estado, _, resp = llamar(self.app, "POST", "/enviar", cabeceras=CON_CLAVE, cuerpo=cuerpo)
+            self.assertEqual(estado, 400, cuerpo)
+            self.assertNotIn(b"hola", resp)  # el error no repite lo recibido
+        self.assertEqual(self.m.client.enviados, [])
+
+    def test_enviar_ok_sin_sesion_y_con_error_generico(self):
+        cuerpo = {"telefono": "573001234567", "mensaje": "hola"}
+        estado, _, resp = llamar(self.app, "POST", "/enviar", cabeceras=CON_CLAVE, cuerpo=cuerpo)
+        self.assertEqual((estado, json.loads(resp)), (200, {"success": True}))
+        self.m.client.logged_in = False
+        estado, _, resp = llamar(self.app, "POST", "/enviar", cabeceras=CON_CLAVE, cuerpo=cuerpo)
+        self.assertEqual(estado, 409)
+        self.assertFalse(json.loads(resp)["success"])
+        self.m.client.logged_in = True
+        self.m.client.fallo = "secreto interno: /app/data/chrome-profile"
+        estado, _, resp = llamar(self.app, "POST", "/enviar", cabeceras=CON_CLAVE, cuerpo=cuerpo)
+        self.assertEqual(estado, 500)
+        self.assertNotIn(b"secreto", resp)
+        self.assertNotIn(b"chrome-profile", resp)
+
+    def test_codigo_valida_y_responde(self):
+        self.assertEqual(llamar(self.app, "POST", "/codigo", cabeceras=CON_CLAVE, cuerpo={"telefono": "12"})[0], 400)
+        malo = {"telefono": "573001234567", "pais": "Colombia<script>"}
+        self.assertEqual(llamar(self.app, "POST", "/codigo", cabeceras=CON_CLAVE, cuerpo=malo)[0], 400)
+        estado, _, resp = llamar(self.app, "POST", "/codigo", cabeceras=CON_CLAVE, cuerpo={"telefono": "573001234567"})
+        self.assertEqual((estado, json.loads(resp)), (200, {"codigo": "ABCD-1234"}))
+
+    def test_qr_no_se_guarda_en_cache(self):
+        self.m.client.logged_in = False
+        self.assertEqual(llamar(self.app, "GET", "/qr", cabeceras=CON_CLAVE)[0], 404)
+        os.makedirs(os.path.dirname(self.m.QR_PATH), exist_ok=True)
+        with open(self.m.QR_PATH, "wb") as f:
+            f.write(b"\x89PNG\r\n\x1a\n")
+        estado, cab, _ = llamar(self.app, "GET", "/qr", cabeceras=CON_CLAVE)
+        self.assertEqual(estado, 200)
+        self.assertEqual(cab["cache-control"], "no-store")
+        self.m.client.logged_in = True  # con sesion activa ya no se entrega el QR
+        self.assertEqual(llamar(self.app, "GET", "/qr", cabeceras=CON_CLAVE)[0], 404)
+
+    def test_no_se_reinicia_dos_veces_a_la_vez(self):
+        self.m.client.reiniciando = True
+        self.assertEqual(llamar(self.app, "POST", "/reiniciar-sesion", cabeceras=CON_CLAVE)[0], 409)
+        self.m.client.reiniciando = False
+        self.assertEqual(llamar(self.app, "POST", "/reiniciar-sesion", cabeceras=CON_CLAVE)[0], 200)
+
+
+class PruebasCliente(unittest.TestCase):
+    def test_limpia_bloqueos_del_perfil_y_url_codificada(self):
+        from src.whatsapp_client import WhatsAppWebClient
+        perfil = os.path.join(TMP, "perfil-bloqueado")
+        os.makedirs(perfil, exist_ok=True)
+        os.symlink("host-1234", os.path.join(perfil, "SingletonLock"))  # enlace roto, como deja Chrome
+        for nombre in ("SingletonCookie", "SingletonSocket"):
+            open(os.path.join(perfil, nombre), "w").close()
+        cliente = WhatsAppWebClient(profile_dir=perfil, qr_path=os.path.join(TMP, "q.png"))
+        cliente._limpiar_bloqueos_del_perfil()
+        self.assertEqual(os.listdir(perfil), [])
+
+    def test_segundo_reinicio_simultaneo_se_rechaza(self):
+        from src.whatsapp_client import WhatsAppWebClient
+        cliente = WhatsAppWebClient(profile_dir=os.path.join(TMP, "p2"), qr_path=os.path.join(TMP, "q2.png"))
+        cliente._reinicio_lock.acquire()
+        with self.assertRaises(RuntimeError):
+            cliente.reiniciar_sesion()
+
+    def test_el_bucle_de_espera_se_detiene(self):
+        import threading
+        from src.whatsapp_client import WhatsAppWebClient
+        cliente = WhatsAppWebClient(profile_dir=os.path.join(TMP, "p3"), qr_path=os.path.join(TMP, "q3.png"))
+        evento = threading.Event()
+        evento.set()
+        cliente._esperar_sesion_o_qr(evento)  # regresa de inmediato en vez de quedarse esperando
+
+
+if __name__ == "__main__":
+    unittest.main()

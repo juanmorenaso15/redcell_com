@@ -67,9 +67,29 @@ class WhatsAppWebClient:
         self.headless = headless
         self.driver = None
         self.logged_in = False
+        self.reiniciando = False
         self._lock = threading.Lock()
+        self._reinicio_lock = threading.Lock()
+        # Cada bucle de espera de QR tiene su propio evento: al reiniciar se detiene el anterior.
+        self._detener = threading.Event()
 
     def iniciar(self):
+        self._abrir_navegador()
+        self._esperar_sesion_o_qr(self._detener)
+
+    def _limpiar_bloqueos_del_perfil(self):
+        """Chrome deja archivos de bloqueo si el contenedor se detuvo sin cerrarlo; con un perfil
+        persistente impedirian abrirlo de nuevo. SingletonLock es un enlace simbolico."""
+        for nombre in ("SingletonLock", "SingletonCookie", "SingletonSocket"):
+            ruta = os.path.join(self.profile_dir, nombre)
+            if os.path.lexists(ruta):
+                try:
+                    os.remove(ruta)
+                except OSError:
+                    logger.warning("No se pudo borrar %s", nombre)
+
+    def _abrir_navegador(self):
+        self._limpiar_bloqueos_del_perfil()
         options = Options()
         if CHROME_BIN and os.path.exists(CHROME_BIN):
             options.binary_location = CHROME_BIN
@@ -82,7 +102,9 @@ class WhatsAppWebClient:
         options.add_argument("--disable-background-networking")
         options.add_argument("--disable-default-apps")
         options.add_argument("--mute-audio")
-        options.add_argument("--js-flags=--max-old-space-size=192")
+        heap_mb = os.getenv("CHROME_JS_HEAP_MB", "").strip()
+        if heap_mb.isdigit():
+            options.add_argument(f"--js-flags=--max-old-space-size={heap_mb}")
         options.add_argument("--window-size=1024,768")
         options.add_argument("--lang=es-CO")
         options.add_argument("--disable-blink-features=AutomationControlled")
@@ -108,29 +130,39 @@ class WhatsAppWebClient:
         self.driver.execute_cdp_cmd("Emulation.setFocusEmulationEnabled", {"enabled": True})
         self.driver.get(WHATSAPP_URL)
         logger.info("WhatsApp Web abierto, esperando sesion o QR...")
-        self._esperar_sesion_o_qr()
 
     def reiniciar_sesion(self):
-        with self._lock:
-            if self.driver is not None:
-                try:
-                    self.driver.quit()
-                except Exception:
-                    logger.exception("Error cerrando el driver anterior")
-            self.driver = None
-            self.logged_in = False
-            shutil.rmtree(self.profile_dir, ignore_errors=True)
-            os.makedirs(self.profile_dir, exist_ok=True)
-            if os.path.exists(self.qr_path):
-                os.remove(self.qr_path)
+        if not self._reinicio_lock.acquire(blocking=False):
+            raise RuntimeError("Ya hay un reinicio de sesion en curso")
+        try:
+            self.reiniciando = True
+            self._detener.set()  # detiene el bucle de espera de la sesion anterior
+            with self._lock:
+                if self.driver is not None:
+                    try:
+                        self.driver.quit()
+                    except Exception:
+                        logger.exception("Error cerrando el driver anterior")
+                self.driver = None
+                self.logged_in = False
+                shutil.rmtree(self.profile_dir, ignore_errors=True)
+                os.makedirs(self.profile_dir, exist_ok=True)
+                if os.path.exists(self.qr_path):
+                    os.remove(self.qr_path)
 
-        logger.info("Sesion reiniciada, arrancando de nuevo desde cero...")
-        self.iniciar()
+            self._detener = threading.Event()
+            logger.info("Sesion reiniciada, arrancando de nuevo desde cero...")
+            self._abrir_navegador()
+        finally:
+            self.reiniciando = False
+            self._reinicio_lock.release()
+        # Fuera del candado: esperar el escaneo puede tardar y no debe impedir otro reinicio.
+        self._esperar_sesion_o_qr(self._detener)
 
-    def _esperar_sesion_o_qr(self, qr_stale_segundos: int = 45):
+    def _esperar_sesion_o_qr(self, detener: threading.Event, qr_stale_segundos: int = 45):
         ultimo_qr_bytes = None
         ultimo_cambio = time.time()
-        while True:
+        while not detener.is_set():
             try:
                 with self._lock:
                     if self._chat_list_visible():
@@ -154,8 +186,10 @@ class WhatsAppWebClient:
                         continue
                     logger.info("QR disponible en %s, esperando escaneo...", self.qr_path)
             except Exception:
+                if detener.is_set():
+                    break
                 logger.exception("Error en el loop de espera de sesion/QR, reintentando...")
-            time.sleep(2)
+            detener.wait(2)
 
     def _chat_list_visible(self) -> bool:
         try:
@@ -173,12 +207,20 @@ class WhatsAppWebClient:
             return False
 
     def estado(self) -> dict:
+        base = {"reiniciando": self.reiniciando, "qr_disponible": os.path.exists(self.qr_path)}
         if self.driver is None:
-            return {"logged_in": False, "iniciado": False}
-        with self._lock:
+            return {"logged_in": False, "iniciado": False, **base}
+        # Mientras se envia un mensaje el candado esta ocupado: se responde con el ultimo estado conocido.
+        if not self._lock.acquire(timeout=3):
+            return {"logged_in": self.logged_in, "iniciado": True, **base}
+        try:
             logged_in = self._chat_list_visible()
+        except Exception:
+            logged_in = False
+        finally:
+            self._lock.release()
         self.logged_in = logged_in
-        return {"logged_in": logged_in, "iniciado": True}
+        return {"logged_in": logged_in, "iniciado": True, **base}
 
     def enviar_mensaje(self, telefono: str, mensaje: str) -> dict:
         if self.driver is None:
@@ -189,7 +231,7 @@ class WhatsAppWebClient:
 
     def _enviar_mensaje_sin_lock(self, telefono: str, mensaje: str) -> dict:
         texto = urllib.parse.quote(mensaje)
-        url = f"{WHATSAPP_URL}/send?phone={telefono}&text={texto}"
+        url = f"{WHATSAPP_URL}/send?phone={urllib.parse.quote(telefono, safe='')}&text={texto}"
         self.driver.get(url)
 
         wait = WebDriverWait(self.driver, 30)

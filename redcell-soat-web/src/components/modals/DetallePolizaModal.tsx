@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import type { AlertaRecordatorio, Poliza } from '../../types/soat';
+import { PdfOriginalSeccion } from './PdfOriginalSeccion';
 
 interface DetallePolizaModalProps {
   poliza: Poliza | null;
@@ -408,6 +409,8 @@ export function DetallePolizaModal({
             </div>
           </div>
         </div>
+
+        <PdfOriginalSeccion key={poliza.id} polizaId={poliza.id} placa={poliza.placa} />
 
         {/* Recordatorios */}
         <div className="border border-[#E2E8F0] rounded-xl px-4 py-2.5 bg-[#F8FAFC] mb-4">

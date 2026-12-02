@@ -17,9 +17,11 @@ import org.springframework.transaction.annotation.Transactional;
 import com.redcell.soat.dto.PolizaUpdateDTO;
 import com.redcell.soat.entity.ConfiguracionTarifa;
 import com.redcell.soat.entity.Poliza;
+import com.redcell.soat.entity.PolizaDocumento;
 import com.redcell.soat.exception.NegocioException;
 import com.redcell.soat.security.Correos;
 import com.redcell.soat.repository.ConfiguracionTarifaRepository;
+import com.redcell.soat.repository.PolizaDocumentoRepository;
 import com.redcell.soat.repository.PolizaRepository;
 
 import org.hibernate.query.criteria.JpaExpression;
@@ -39,6 +41,8 @@ public class PolizaService {
     private final PolizaRepository polizaRepository;
     private final CalculadoraSoatService calculadoraSoatService;
     private final ConfiguracionTarifaRepository tarifaRepository;
+    private final PolizaDocumentoRepository documentoRepository;
+    private final AlmacenPdfService almacenPdf;
 
     public List<Poliza> obtenerTodas() {
         return polizaRepository.findAll().stream()
@@ -245,6 +249,9 @@ public class PolizaService {
     @Transactional
     public void eliminar(Long id) {
         Poliza poliza = obtenerPorId(id);
+        // Los registros de sus PDF caen por CASCADE; los archivos se borran al confirmarse la transacción.
+        almacenPdf.borrarAlConfirmar(documentoRepository.findByPolizaIdIn(List.of(id)).stream()
+                .map(PolizaDocumento::getRutaRelativa).toList());
         polizaRepository.delete(poliza);
     }
 }

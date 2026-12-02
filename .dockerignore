@@ -1,0 +1,15 @@
+# Contexto de construcción: la raíz del repositorio (deploy/web.Dockerfile). Nunca secretos ni dependencias.
+.git
+**/node_modules
+**/target
+**/.venv
+**/chrome-profile
+**/data
+**/.env
+**/.env.*
+*.key
+*.key.pub
+*.pem
+ssh-key-*
+**/__pycache__
+**/dist

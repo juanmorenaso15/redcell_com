@@ -1,0 +1,8 @@
+.venv
+chrome-profile
+data
+__pycache__
+*.pyc
+.env
+tests
+.dockerignore

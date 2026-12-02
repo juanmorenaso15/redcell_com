@@ -1,0 +1,104 @@
+# Todo el sistema en una sola VM: Caddy (HTTPS + frontend), API, PostgreSQL y el servicio de WhatsApp.
+# Solo Caddy publica puertos; la base de datos y el servicio de WhatsApp quedan en la red interna.
+# Uso (desde la VM):  docker compose --env-file ~/redcell-app/.env -f docker-compose.yml up -d --build
+name: redcell
+
+services:
+  caddy:
+    build:
+      context: ..
+      dockerfile: deploy/web.Dockerfile
+      args:
+        VITE_API_URL: ""   # vacío = la API se llama en el mismo dominio (/api)
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMINIO: ${DOMINIO:?falta DOMINIO en .env}
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - backend
+    mem_limit: 256m
+
+  backend:
+    build:
+      context: ../soat
+    restart: unless-stopped
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-redcell}
+      DB_USER: ${POSTGRES_USER:-redcell}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?falta POSTGRES_PASSWORD en .env}
+      JWT_SECRET: ${JWT_SECRET:?falta JWT_SECRET en .env}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      RESEND_FROM: ${RESEND_FROM:-RedCell SOAT <onboarding@resend.dev>}
+      # La IP del cliente la fija Caddy (X-Real-IP); el backend no es accesible sin pasar por él.
+      CLIENT_IP_HEADER: X-Real-IP
+      CORS_ALLOWED_ORIGINS: https://${DOMINIO}
+      WHATSAPP_SERVICE_URL: http://whatsapp:8095
+      WHATSAPP_API_KEY: ${WHATSAPP_API_KEY:?falta WHATSAPP_API_KEY en .env}
+      WHATSAPP_DEFAULT_COUNTRY_CODE: "57"
+      PDF_DIR: /data/pdfs
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=60
+      PORT: "8080"
+    volumes:
+      - pdfs:/data/pdfs
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /api/health HTTP/1.0\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q 200"]
+      interval: 30s
+      timeout: 5s
+      start_period: 90s
+      retries: 3
+    mem_limit: 1536m
+
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-redcell}
+      POSTGRES_USER: ${POSTGRES_USER:-redcell}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    command:
+      - postgres
+      - -c
+      - shared_buffers=512MB
+      - -c
+      - effective_cache_size=2GB
+      - -c
+      - max_connections=50
+      - -c
+      - log_min_duration_statement=1000
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-redcell} -d ${POSTGRES_DB:-redcell}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    mem_limit: 2g
+
+  whatsapp:
+    build:
+      context: ../pg-ms-whastapp-config
+    restart: unless-stopped
+    environment:
+      WHATSAPP_API_KEY: ${WHATSAPP_API_KEY}
+      HEADLESS: "true"
+      WHATSAPP_DEFAULT_COUNTRY_NAME: Colombia
+    volumes:
+      - whatsapp_data:/app/data
+    shm_size: 1gb
+    mem_limit: 2g
+
+volumes:
+  caddy_data:
+  caddy_config:
+  pgdata:
+  pdfs:
+  whatsapp_data:

@@ -90,3 +90,14 @@ export interface UsuarioSistema {
   rol: string;
   estado?: boolean;
 }
+
+export interface PolizaDocumento {
+  id: number;
+  polizaId: number;
+  nombreOriginal: string;
+  tamanoBytes: number;
+  sha256: string;
+  subidoPor: string;
+  /** Fecha y hora del servidor (UTC), sin zona horaria. */
+  subidoEn: string;
+}

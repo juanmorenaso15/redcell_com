@@ -1,7 +1,6 @@
 package com.redcell.soat.services;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
@@ -17,7 +16,6 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.apache.pdfbox.text.TextPosition;
 import org.springframework.stereotype.Service;
-import org.springframework.web.multipart.MultipartFile;
 
 import com.redcell.soat.entity.Poliza;
 import com.redcell.soat.exception.NegocioException;
@@ -35,18 +33,23 @@ public class PdfExtractorService {
 
     private final Semaphore turnos = new Semaphore(EXTRACCIONES_SIMULTANEAS);
 
-    public Poliza extraerDatosPdf(MultipartFile archivo) {
+    public Poliza extraerDatosPdf(byte[] contenido) {
         turnos.acquireUninterruptibly();
         try {
-            return analizar(leerTexto(archivo));
+            return analizar(leerTexto(contenido));
         } finally {
             turnos.release();
         }
     }
 
-    private String leerTexto(MultipartFile archivo) {
-        try (InputStream is = archivo.getInputStream()) {
-            byte[] contenido = is.readAllBytes();
+    /** La firma "%PDF-" debe estar al inicio: solo se aceptan (y se guardan) archivos PDF de verdad. */
+    public static boolean esPdf(byte[] contenido) {
+        String inicio = new String(contenido, 0, Math.min(contenido.length, 1024), StandardCharsets.ISO_8859_1);
+        return inicio.contains("%PDF-");
+    }
+
+    private String leerTexto(byte[] contenido) {
+        try {
             if (!esPdf(contenido)) {
                 throw new NegocioException("Solo se permiten archivos en formato PDF");
             }
@@ -62,12 +65,6 @@ public class PdfExtractorService {
             log.warn("No se pudo leer el PDF", e);
             throw new NegocioException("No se pudo leer el PDF. Verifica que no esté dañado ni protegido.");
         }
-    }
-
-    /** La firma "%PDF-" puede venir precedida de algunos bytes, dentro del primer KB. */
-    private boolean esPdf(byte[] contenido) {
-        String inicio = new String(contenido, 0, Math.min(contenido.length, 1024), StandardCharsets.ISO_8859_1);
-        return inicio.contains("%PDF-");
     }
 
     private static final class TextoAcotado extends PDFTextStripper {

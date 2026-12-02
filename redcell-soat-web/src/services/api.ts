@@ -4,6 +4,7 @@ import type {
   ConfiguracionTarifa,
   PerfilUsuario,
   Poliza,
+  PolizaDocumento,
   PolizaUpdateDTO,
   RegistroUsuarioDTO,
   UsuarioSistema,
@@ -39,7 +40,9 @@ export interface ListarPolizasParams {
   sortDir?: 'asc' | 'desc';
 }
 
-const API_URL = import.meta.env.VITE_API_URL || 'https://redcell-soat-api.onrender.com';
+// Vacío = misma dirección que la página (producción: Caddy reenvía /api al backend).
+// En desarrollo, VITE_API_URL del .env o el proxy de vite.config.ts.
+const API_URL: string = import.meta.env.VITE_API_URL ?? '';
 
 // Cabeceras de los endpoints públicos (login y recuperación): nunca llevan token.
 const JSON_HEADERS: HeadersInit = { 'Content-Type': 'application/json' };
@@ -62,7 +65,7 @@ export class ApiError extends Error {
   }
 }
 
-async function handleResponse<T>(res: Response): Promise<T> {
+async function verificarRespuesta(res: Response): Promise<void> {
   if (!res.ok) {
     const err = await res.json().catch(() => ({ message: 'Error en la solicitud' }));
     // 401 = token vencido, revocado o usuario desactivado: se cierra la sesión en toda la app.
@@ -72,6 +75,10 @@ async function handleResponse<T>(res: Response): Promise<T> {
     }
     throw new ApiError(err.message || `Error HTTP ${res.status}`, res.status);
   }
+}
+
+async function handleResponse<T>(res: Response): Promise<T> {
+  await verificarRespuesta(res);
   return res.json();
 }
 
@@ -191,6 +198,22 @@ export const api = {
       body: JSON.stringify(dto),
     });
     return handleResponse<Poliza>(res);
+  },
+
+  // PDF originales de las pólizas
+  listarDocumentos: async (polizaId: number): Promise<PolizaDocumento[]> => {
+    const res = await fetch(`${API_URL}/api/polizas/${polizaId}/documentos`, {
+      headers: getHeaders(false),
+    });
+    return handleResponse<PolizaDocumento[]>(res);
+  },
+
+  obtenerArchivoDocumento: async (id: number, descargar: boolean): Promise<Blob> => {
+    const res = await fetch(`${API_URL}/api/documentos/${id}/archivo?descargar=${descargar}`, {
+      headers: getHeaders(false),
+    });
+    await verificarRespuesta(res);
+    return res.blob();
   },
 
   eliminarPoliza: async (id: number): Promise<void> => {
