@@ -119,8 +119,24 @@ public class PdfExtractorService {
             throw new NegocioException("Aseguradora no reconocida.");
         }
 
+        completarVigencia(textoEnOrden, poliza);
         aplicarLecturaPorFilas(textoEnOrden, poliza, "LA PREVISORA S.A.".equals(poliza.getAseguradora()));
         return poliza;
+    }
+
+    /**
+     * Si el método por etiquetas no encontró las dos fechas de vigencia (en algunos SOAT de AXA el texto ordenado por
+     * posición las mezcla), las lee de la fila de fechas del encabezado. No toca las que ya se leyeron bien.
+     */
+    private void completarVigencia(String textoEnOrden, Poliza poliza) {
+        if (poliza.getDesde() != null && poliza.getHasta() != null) {
+            return;
+        }
+        LectorFilasSoat.Vigencia vigencia = LectorFilasSoat.leerVigencia(textoEnOrden);
+        if (vigencia != null) {
+            poliza.setDesde(vigencia.desde());
+            poliza.setHasta(vigencia.hasta());
+        }
     }
 
     /**

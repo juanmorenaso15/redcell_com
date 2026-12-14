@@ -50,7 +50,7 @@ public class PolizaUpdateDTO {
     private Integer edadVehiculo;
 
     @DecimalMin(value = "0", message = "La capacidad no puede ser negativa")
-    @DecimalMax(value = "1000", message = "La capacidad no es válida")
+    @DecimalMax(value = "100000", message = "La capacidad no es válida")
     private BigDecimal capacidadToneladas;
 
     @DecimalMax(value = "10000000", message = "El uso de plataforma supera el máximo permitido")

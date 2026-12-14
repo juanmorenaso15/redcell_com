@@ -38,7 +38,8 @@ const LIMITES = {
   documentoMax: 99999999999,
   cilindrajeMax: 15000,
   edadMax: 100,
-  capacidadMax: 100,
+  // Lo que trae el PDF manda: algunos SOAT imprimen cientos (615) en «capacidad». El tope solo frena errores de digitación.
+  capacidadMax: 100000,
   usoPlataformaMax: 500000,
   telefonoMax: 15,
   emailMax: 120,
@@ -140,7 +141,7 @@ export function EditarPolizaModal({ poliza, onClose, onSave }: EditarPolizaModal
       setField(key, '0');
       return;
     }
-    setField(key, allowDecimal ? raw.slice(0, 6) : String(Math.trunc(parsed)));
+    setField(key, allowDecimal ? raw.slice(0, 9) : String(Math.trunc(parsed)));
   };
 
   const validarFormulario = (): string | null => {

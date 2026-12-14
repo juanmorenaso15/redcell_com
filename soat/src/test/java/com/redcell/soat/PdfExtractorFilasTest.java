@@ -145,6 +145,128 @@ class PdfExtractorFilasTest {
         assertThat(calculadora.calcularTotalPagar(p)).isEqualByComparingTo("281900");
     }
 
+    // ---------- AXA con el diseño nuevo: los años, los meses y los días se dibujan por separado ----------
+
+    private static final String FECHAS_POR_FILA_AXA = "2026 12 1 2026 12 2 2027 12 1";
+
+    /** El texto por posición sin ninguna fecha: el caso en que el método por etiquetas no logra leer la vigencia. */
+    private static final String AXA_POR_POSICION_SIN_FECHAS = AXA_POR_POSICION.replace(
+            "2026 12 1 LAS 00 LAS 23:59\nHORAS 2026 12 2 HORAS 2027 12 1", "LAS 00 LAS 23:59\nHORAS HORAS");
+
+    @Test
+    void axaConFechasPorColumnasLeeLaVigenciaQueElOrdenPorPosicionMezcla() {
+        // Expedición 2026-11-30, desde 2026-12-01, hasta 2027-11-30: años, meses y días llegan en tres tandas.
+        String enOrden = AXA_EN_ORDEN.replace(FECHAS_POR_FILA_AXA, "2026 2026 202711 12 1130 01 30");
+        String porPosicion = AXA_POR_POSICION.replace(
+                "2026 12 1 LAS 00 LAS 23:59\nHORAS 2026 12 2 HORAS 2027 12 1",
+                "04 HORAS 23:59:59\n2026 11 2026 12 01 11 30\nDEL HORAS 2027");
+
+        Poliza p = extractor.analizarTextos(porPosicion, enOrden);
+
+        assertThat(p.getDesde()).isEqualTo(LocalDate.of(2026, 12, 1));
+        assertThat(p.getHasta()).isEqualTo(LocalDate.of(2027, 11, 30));
+        assertThat(p.getEdadVehiculo()).isZero();
+    }
+
+    @Test
+    void siElOrdenPorPosicionNoTrajoFechasSeUsaLaFilaDeFechasDelTextoEnOrden() {
+        Poliza p = extractor.analizarTextos(AXA_POR_POSICION_SIN_FECHAS, AXA_EN_ORDEN);
+
+        assertThat(p.getDesde()).isEqualTo(LocalDate.of(2026, 12, 2));
+        assertThat(p.getHasta()).isEqualTo(LocalDate.of(2027, 12, 1));
+    }
+
+    @Test
+    void unSoatCompradoConMesesDeAnticipacionConservaSuVigencia() {
+        // Expedición 2026-03-10, pero la vigencia empieza el 2026-06-01 y termina el 2027-05-31.
+        String enOrden = AXA_EN_ORDEN.replace(FECHAS_POR_FILA_AXA, "2026 2026 202703 06 0510 01 31");
+
+        Poliza p = extractor.analizarTextos(AXA_POR_POSICION_SIN_FECHAS, enOrden);
+
+        assertThat(p.getDesde()).isEqualTo(LocalDate.of(2026, 6, 1));
+        assertThat(p.getHasta()).isEqualTo(LocalDate.of(2027, 5, 31));
+    }
+
+    @Test
+    void unaVigenciaQueNoTieneSentidoSeDejaVaciaEnLugarDeEquivocarla() {
+        // El «hasta» quedaría antes del «desde»: mejor sin fechas que con fechas falsas.
+        String enOrden = AXA_EN_ORDEN.replace(FECHAS_POR_FILA_AXA, "2026 2026 202511 12 1130 01 30");
+
+        Poliza p = extractor.analizarTextos(AXA_POR_POSICION_SIN_FECHAS, enOrden);
+
+        assertThat(p.getDesde()).isNull();
+        assertThat(p.getHasta()).isNull();
+    }
+
+    @Test
+    void unaVigenciaQueEmpiezaAntesDeLaExpedicionSeDescartaPorqueLasColumnasEstanCambiadas() {
+        // Expedición 2026-12-05 y «desde» 2026-12-04: no puede ser, mejor no inventar las fechas.
+        String enOrden = AXA_EN_ORDEN.replace(FECHAS_POR_FILA_AXA, "2026 2026 202712 12 1205 04 04");
+
+        Poliza p = extractor.analizarTextos(AXA_POR_POSICION_SIN_FECHAS, enOrden);
+
+        assertThat(p.getDesde()).isNull();
+        assertThat(p.getHasta()).isNull();
+    }
+
+    @Test
+    void axaConUnPdfQueDibujaLasFechasPorColumnasYUnaCapacidadDeCientos() throws Exception {
+        PDType1Font fuente = new PDType1Font(Standard14Fonts.FontName.HELVETICA);
+        byte[] pdf;
+        try (PDDocument d = new PDDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            PDPage pagina = new PDPage();
+            d.addPage(pagina);
+            try (PDPageContentStream c = new PDPageContentStream(d, pagina)) {
+                c.setFont(fuente, 8);
+                texto(c, 20, 780, "AXA COLPATRIA  www.axacolpatria.co");
+                texto(c, 70, 760, "FECHA DE EXPEDICIÓN");
+                texto(c, 125, 760, "VIGENCIA");
+                texto(c, 70, 750, "AÑO");
+                texto(c, 88, 750, "MES");
+                texto(c, 102, 750, "DIA");
+                // Se dibujan los tres años, luego los tres meses y luego los tres días (expedición, desde, hasta).
+                float y = 740;
+                texto(c, 70, y, "2026");
+                texto(c, 148, y, "2026");
+                texto(c, 224, y, "2027");
+                texto(c, 88, y, "03");
+                texto(c, 166, y, "03");
+                texto(c, 242, y, "03");
+                texto(c, 102, y, "18");
+                texto(c, 180, y, "19");
+                texto(c, 257, y, "18");
+
+                y = 700;
+                texto(c, 20, y, "3660000002");
+                texto(c, 80, y, "TST46B");
+                texto(c, 150, y, "VEH.PARTICULARES 6 O MAS");
+                texto(c, 300, y, "Particular");
+                texto(c, 402, y, "2755");
+                texto(c, 472, y, "2024");
+                texto(c, 20, y - 20, "7");
+                texto(c, 60, y - 20, "TOYOTA");
+                texto(c, 60, y - 32, "FORTUNER WAGON");
+                texto(c, 20, y - 60, "TESTM000003 TESTCHASIS00000003 TESTCHASIS00000003 615");
+                texto(c, 20, y - 80, "RIOS CASTRO, LUIS ALBERTO 3009876543 CC 79000111 ARMENIA");
+                texto(c, 20, y - 100, "1306 26 10000002 3660000002 CALI");
+                texto(c, 20, y - 120, "621 $700.600,00 $364.300,00 $2.400,00");
+                texto(c, 20, y - 140, "$1.067.300,00");
+            }
+            d.save(out);
+            pdf = out.toByteArray();
+        }
+
+        Poliza p = extractor.extraerDatosPdf(pdf);
+
+        assertThat(p.getDesde()).isEqualTo(LocalDate.of(2026, 3, 19));
+        assertThat(p.getHasta()).isEqualTo(LocalDate.of(2027, 3, 18));
+        assertThat(p.getCapacidadToneladas()).isEqualByComparingTo("615");
+        assertThat(p.getCilindraje()).isEqualTo(2755);
+        assertThat(p.getEdadVehiculo()).isEqualTo(2);
+        assertThat(p.getPropietario()).isEqualTo("RIOS CASTRO, LUIS ALBERTO");
+        assertThat(calculadora.calcularTotalPagar(p)).isEqualByComparingTo("1067300");
+    }
+
     @Test
     void unApellidoQueContieneUnaPalabraDeEtiquetaNoSeRechaza() {
         // «SERNA» contiene «SER»; antes se descartaba como si fuera texto de la póliza y el propietario quedaba vacío.

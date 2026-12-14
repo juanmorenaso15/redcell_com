@@ -2,6 +2,8 @@ package com.redcell.soat.services;
 
 import java.math.BigDecimal;
 import java.text.Normalizer;
+import java.time.DateTimeException;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -42,6 +44,20 @@ final class LectorFilasSoat {
             "^(.+?)\\s+(\\*{2,12}\\d{1,6}|[X#]{2,12}\\d{1,6}|\\d{7,10})\\s+(CC|CE|TI|NIT|PA|RC|PEP|PPT|NUIP|TE)\\s+(\\d{4,12})(?:\\s+.+)?$");
 
     private static final Pattern SOLO_FECHAS = Pattern.compile("^(?:\\d{4}\\s+\\d{1,2}\\s+\\d{1,2}\\s*){2,3}$");
+
+    /** Fechas fila por fila: «2026 03 18 2026 03 19 2027 03 18» (expedición, desde y hasta). */
+    private static final Pattern FECHAS_POR_FILA = Pattern.compile(
+            "^(\\d{4}) (\\d{1,2}) (\\d{1,2}) (\\d{4}) (\\d{1,2}) (\\d{1,2})(?: (\\d{4}) (\\d{1,2}) (\\d{1,2}))?$");
+
+    /**
+     * Fechas por columnas: el PDF dibuja los tres años, luego los tres meses y luego los tres días, y al
+     * leerlo en orden quedan pegados los extremos: «2026 2026 202703 03 0318 19 18».
+     */
+    private static final Pattern FECHAS_POR_COLUMNA = Pattern.compile(
+            "^(\\d{4}) ?(\\d{4}) ?(\\d{4}) ?(\\d{2}) ?(\\d{2}) ?(\\d{2}) ?(\\d{2}) ?(\\d{2}) ?(\\d{2})$");
+
+    /** El encabezado con las fechas está al inicio; más abajo no se busca para no tomar otro número por fecha. */
+    private static final int LINEAS_DEL_ENCABEZADO = 40;
     private static final Pattern SOLO_ANIO = Pattern.compile("^(?:19|20)\\d{2}$");
     private static final Pattern SOLO_ENTERO_CORTO = Pattern.compile("^\\d{1,3}$");
     private static final Pattern SOLO_NUMEROS = Pattern.compile("^[\\d\\s.\\-,/]*$");
@@ -61,10 +77,64 @@ final class LectorFilasSoat {
             Long documento) {
     }
 
+    /** Vigencia de la póliza: primer y último día cubiertos. */
+    record Vigencia(LocalDate desde, LocalDate hasta) {
+    }
+
     private record Linea(String cruda, String limpia) {
     }
 
     private LectorFilasSoat() {
+    }
+
+    /**
+     * Lee la vigencia de la fila de fechas del encabezado cuando el método por etiquetas no pudo (el texto
+     * ordenado por posición mezcla los números de las tres columnas). Devuelve {@code null} si no hay una fila
+     * de fechas, o si las fechas leídas no tienen sentido: es mejor dejar la vigencia vacía que equivocarla.
+     */
+    static Vigencia leerVigencia(String textoEnOrden) {
+        List<Linea> lineas = lineas(textoEnOrden);
+        for (int i = 0; i < Math.min(lineas.size(), LINEAS_DEL_ENCABEZADO); i++) {
+            String texto = lineas.get(i).limpia();
+
+            Matcher fila = FECHAS_POR_FILA.matcher(texto);
+            if (fila.matches()) {
+                LocalDate primera = fecha(fila.group(1), fila.group(2), fila.group(3));
+                LocalDate segunda = fecha(fila.group(4), fila.group(5), fila.group(6));
+                if (fila.group(7) == null) {
+                    return vigenciaCoherente(null, primera, segunda);
+                }
+                return vigenciaCoherente(primera, segunda, fecha(fila.group(7), fila.group(8), fila.group(9)));
+            }
+
+            Matcher columna = FECHAS_POR_COLUMNA.matcher(texto);
+            if (columna.matches()) {
+                LocalDate expedicion = fecha(columna.group(1), columna.group(4), columna.group(7));
+                LocalDate desde = fecha(columna.group(2), columna.group(5), columna.group(8));
+                LocalDate hasta = fecha(columna.group(3), columna.group(6), columna.group(9));
+                return vigenciaCoherente(expedicion, desde, hasta);
+            }
+        }
+        return null;
+    }
+
+    /** «Desde» no puede ser posterior a «hasta» ni anterior a la expedición, y la póliza no dura más de un año. */
+    private static Vigencia vigenciaCoherente(LocalDate expedicion, LocalDate desde, LocalDate hasta) {
+        if (desde == null || hasta == null || hasta.isBefore(desde) || hasta.isAfter(desde.plusYears(1))) {
+            return null;
+        }
+        if (expedicion != null && desde.isBefore(expedicion)) {
+            return null;
+        }
+        return new Vigencia(desde, hasta);
+    }
+
+    private static LocalDate fecha(String anio, String mes, String dia) {
+        try {
+            return LocalDate.of(Integer.parseInt(anio), Integer.parseInt(mes), Integer.parseInt(dia));
+        } catch (DateTimeException | NumberFormatException e) {
+            return null;
+        }
     }
 
     /** Devuelve los valores de la póliza o {@code null} si el texto no tiene el bloque de valores esperado. */

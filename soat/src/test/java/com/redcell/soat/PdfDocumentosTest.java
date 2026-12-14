@@ -327,4 +327,60 @@ class PdfDocumentosTest {
             assertThat(archivos.filter(Files::isRegularFile).count()).isEqualTo(antes);
         }
     }
+
+    // ---------- SOAT de AXA con el diseño nuevo: fechas por columnas y capacidad de cientos ----------
+
+    /** Réplica con datos inventados: los años, los meses y los días se dibujan por separado (expedición, desde, hasta). */
+    static byte[] pdfAxaConFechasPorColumnas(String placa) throws IOException {
+        PDType1Font fuente = new PDType1Font(Standard14Fonts.FontName.HELVETICA);
+        try (PDDocument d = new PDDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            PDPage pagina = new PDPage();
+            d.addPage(pagina);
+            try (PDPageContentStream c = new PDPageContentStream(d, pagina)) {
+                c.setFont(fuente, 8);
+                String[][] lineas = {
+                    {"20", "780", "AXA COLPATRIA  www.axacolpatria.co"},
+                    {"70", "740", "2026"}, {"148", "740", "2026"}, {"224", "740", "2027"},
+                    {"88", "740", "03"}, {"166", "740", "03"}, {"242", "740", "03"},
+                    {"102", "740", "18"}, {"180", "740", "19"}, {"257", "740", "18"},
+                    {"20", "700", "3660000003"}, {"80", "700", placa}, {"150", "700", "VEH.PARTICULARES 6 O MAS"},
+                    {"300", "700", "Particular"}, {"402", "700", "2755"}, {"472", "700", "2024"},
+                    {"20", "680", "7"}, {"60", "680", "TOYOTA"}, {"60", "668", "FORTUNER WAGON"},
+                    {"20", "640", "TESTM000004 TESTCHASIS00000004 TESTCHASIS00000004 615"},
+                    {"20", "620", "RIOS CASTRO, LUIS ALBERTO 3009876543 CC 79000111 ARMENIA"},
+                    {"20", "600", "1306 26 10000003 3660000003 CALI"},
+                    {"20", "580", "621 $700.600,00 $364.300,00 $2.400,00"},
+                    {"20", "560", "$1.067.300,00"},
+                };
+                for (String[] l : lineas) {
+                    c.beginText();
+                    c.newLineAtOffset(Float.parseFloat(l[0]), Float.parseFloat(l[1]));
+                    c.showText(l[2]);
+                    c.endText();
+                }
+            }
+            d.save(out);
+            return out.toByteArray();
+        }
+    }
+
+    @Test
+    void unSoatDeAxaConFechasPorColumnasQuedaGuardadoConSuVigenciaYSuCapacidad() throws Exception {
+        String t = token();
+        String placa = placaNueva();
+        Res subida = subir(t, "axa.pdf", pdfAxaConFechasPorColumnas(placa));
+        assertThat(subida.status()).as(subida.texto()).isEqualTo(200);
+
+        Poliza p = activa(placa);
+        assertThat(p.getDesde()).isEqualTo(java.time.LocalDate.of(2026, 3, 19));
+        assertThat(p.getHasta()).isEqualTo(java.time.LocalDate.of(2027, 3, 18));
+        assertThat(p.getCapacidadToneladas()).isEqualByComparingTo("615");
+        assertThat(p.getTotalPagar()).isNotNull();
+
+        // El formulario de edición devuelve las 615 toneladas tal cual y el servidor las acepta.
+        Res editar = pedir("PUT", "/api/polizas/" + p.getId(), t,
+                JSON.writeValueAsBytes(Map.of("capacidadToneladas", 615)), "application/json");
+        assertThat(editar.status()).as(editar.texto()).isEqualTo(200);
+        assertThat(activa(placa).getCapacidadToneladas()).isEqualByComparingTo("615");
+    }
 }
