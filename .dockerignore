@@ -11,5 +11,8 @@
 *.key.pub
 *.pem
 ssh-key-*
+cloudflared-token*
+*token*.txt
+tunnel-token*
 **/__pycache__
 **/dist

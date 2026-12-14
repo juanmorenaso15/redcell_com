@@ -25,10 +25,13 @@ El certificado HTTPS lo obtiene y renueva Caddy solo.
 | `scripts/subir.sh` | Desde tu Mac: sube el código y reconstruye (nunca sube `.env` ni llaves). |
 | `scripts/respaldo.sh` | En la VM (cron a las 03:00 hora de Bogotá): base de datos y PDF, 14 días. |
 | `scripts/traer-respaldos.sh` | Desde tu Mac: copia los respaldos fuera de Oracle. |
+| `scripts/respaldo-completo.sh` | Desde tu Mac: respaldo nuevo, comprobado con una restauración de prueba, con base, PDF, configuración y código en `~/respaldos-redcell`. |
+| `scripts/estado.sh` | Desde tu Mac: estado del sitio, contenedores, disco, WhatsApp, respaldos y errores (`estado.sh registros` para verlos en vivo). |
+| `scripts/ver-bd.sh` | Desde tu Mac: túnel cifrado a la base de datos para TablePlus o DBeaver (`ver-bd.sh consola` abre una consola de solo lectura). |
 
 ## Tareas habituales
 
-Todas desde tu Mac, en la raíz del repositorio. La llave SSH no se guarda en el repositorio: pásala por `LLAVE_SSH`.
+Todas desde tu Mac, en la raíz del repositorio. La llave SSH no se guarda en el repositorio: los scripts la toman de `~/.ssh/ssh-key-2026-12-01.key` (si está en otra ruta, pásala por `LLAVE_SSH`).
 
 ```bash
 # Publicar cambios

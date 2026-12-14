@@ -2,8 +2,7 @@
 # Desde tu Mac: copia los respaldos de la VM a una carpeta local (una copia fuera de Oracle).
 # Uso:  deploy/scripts/traer-respaldos.sh [carpeta-destino]
 set -euo pipefail
-RAIZ="$(cd "$(dirname "$0")/../.." && pwd)"
-LLAVE="${LLAVE_SSH:-$RAIZ/ssh-key-2026-12-01.key}"
+LLAVE="${LLAVE_SSH:-$HOME/.ssh/ssh-key-2026-12-01.key}"
 HOST="${VM_HOST:-ubuntu@157.137.229.21}"
 DESTINO="${1:-$HOME/respaldos-redcell}"
 umask 077
