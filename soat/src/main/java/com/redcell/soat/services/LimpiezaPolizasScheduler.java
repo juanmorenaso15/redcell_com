@@ -32,7 +32,13 @@ public class LimpiezaPolizasScheduler {
     private final PolizaDocumentoRepository documentoRepository;
     private final AlmacenPdfService almacenPdf;
 
+    /**
+     * Lo llama el reloj de Spring. Tiene que ser transaccional él mismo: la llamada de abajo es interna y no
+     * pasa por el proxy, así que el {@code @Transactional} de {@link #limpiarPolizasInactivas()} no se aplicaba
+     * y el borrado fallaba con «Executing an update/delete query» sin borrar nada.
+     */
     @Scheduled(cron = "${soat.limpieza.cron:0 59 23 * * SUN}", zone = "America/Bogota")
+    @Transactional
     public void limpiarPolizasInactivasProgramado() {
         limpiarPolizasInactivas();
     }

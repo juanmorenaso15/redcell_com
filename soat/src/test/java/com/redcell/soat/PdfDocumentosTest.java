@@ -287,6 +287,31 @@ class PdfDocumentosTest {
     }
 
     @Test
+    void elMetodoQueEjecutaElRelojBorraLasInactivasConSuPdf() throws Exception {
+        // El reloj de Spring llama a limpiarPolizasInactivasProgramado(), no a limpiarPolizasInactivas().
+        // Se prueba aparte porque la llamada directa de la prueba anterior tiene su propia transacción
+        // y no habría notado que el reloj fallaba sin borrar nada.
+        String t = token();
+        String placa = placaNueva();
+        subir(t, "primera.pdf", pdfDePoliza(placa));
+        Poliza primera = activa(placa);
+        PolizaDocumento docViejo = documentos.findByPolizaIdOrderBySubidoEnDescIdDesc(primera.getId()).get(0);
+        subir(t, "segunda.pdf", pdfDePoliza(placa));
+        Poliza segunda = activa(placa);
+        Path archivoViejo = almacen.resolver(docViejo.getRutaRelativa());
+        assertThat(polizas.findById(primera.getId()).orElseThrow().getActivo()).isFalse();
+        assertThat(archivoViejo).exists();
+
+        limpieza.limpiarPolizasInactivasProgramado();
+
+        assertThat(polizas.findById(primera.getId())).isEmpty();
+        assertThat(documentos.findById(docViejo.getId())).isEmpty();
+        assertThat(archivoViejo).doesNotExist();
+        assertThat(polizas.findById(segunda.getId())).isPresent();
+        assertThat(documentos.findByPolizaIdOrderBySubidoEnDescIdDesc(segunda.getId())).hasSize(1);
+    }
+
+    @Test
     void elBarridoQuitaSoloLosArchivosHuerfanosAntiguos() throws Exception {
         Path carpeta = ALMACEN.resolve("2020/01");
         Files.createDirectories(carpeta);
