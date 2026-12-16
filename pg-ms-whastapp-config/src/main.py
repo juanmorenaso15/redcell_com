@@ -9,7 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
-from .whatsapp_client import WhatsAppWebClient
+from .whatsapp_client import WhatsAppWebClient, qr_es_reciente
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("whatsapp-web-service")
@@ -96,7 +96,7 @@ def status():
 
 @protegido.get("/qr")
 def obtener_qr():
-    if not os.path.exists(QR_PATH) or client.logged_in:
+    if not qr_es_reciente(QR_PATH) or client.logged_in:
         raise HTTPException(status_code=404, detail="QR no disponible todavia (o ya hay sesion activa)")
     return FileResponse(QR_PATH, media_type="image/png", headers={"Cache-Control": "no-store"})
 

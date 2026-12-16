@@ -3,6 +3,7 @@ import os
 import shutil
 import threading
 import time
+import unicodedata
 import urllib.parse
 
 from selenium import webdriver
@@ -58,6 +59,25 @@ LINK_CODE_CELLS_SELECTOR = "[data-testid='link-with-phone-number-code-cells']"
 COUNTRY_SELECTOR_BUTTON = "[data-testid='phone-number-country-selector']"
 COUNTRY_SEARCH_INPUT = "[data-testid='search-input']"
 COUNTRY_FIRST_RESULT = "[data-testid='list-item-0']"
+QR_MAX_EDAD_SEGUNDOS = 120
+
+
+def qr_es_reciente(ruta: str, max_edad: float = QR_MAX_EDAD_SEGUNDOS) -> bool:
+    """El QR de WhatsApp caduca en segundos: un archivo viejo (por ejemplo, de antes de que se cerrara
+    la sesion) no sirve para vincular y no debe ofrecerse como disponible."""
+    try:
+        return time.time() - os.path.getmtime(ruta) <= max_edad
+    except OSError:
+        return False
+
+
+def numero_para_el_campo(telefono: str, prefijo: str) -> str:
+    """El panel pide el numero con indicativo (573001234567), pero la pagina de WhatsApp ya trae el
+    indicativo del pais elegido (+57). Si se escribe todo, el indicativo queda repetido (+57 57...) y
+    WhatsApp contesta "A valid phone number is required". Se quita lo que el campo ya tiene."""
+    if prefijo and telefono.startswith(prefijo) and len(telefono) - len(prefijo) >= 7:
+        return telefono[len(prefijo):]
+    return telefono
 
 
 class WhatsAppWebClient:
@@ -214,7 +234,7 @@ class WhatsAppWebClient:
             return False
 
     def estado(self) -> dict:
-        base = {"reiniciando": self.reiniciando, "qr_disponible": os.path.exists(self.qr_path)}
+        base = {"reiniciando": self.reiniciando, "qr_disponible": qr_es_reciente(self.qr_path)}
         if self.driver is None:
             return {"logged_in": False, "iniciado": False, **base}
         # Mientras se envia un mensaje el candado esta ocupado: se responde con el ultimo estado conocido.
@@ -226,8 +246,23 @@ class WhatsAppWebClient:
             logged_in = False
         finally:
             self._lock.release()
+        previo = self.logged_in
         self.logged_in = logged_in
+        if previo and not logged_in and not self.reiniciando:
+            self._reanudar_espera_de_qr()
+            base["qr_disponible"] = False
         return {"logged_in": logged_in, "iniciado": True, **base}
+
+    def _reanudar_espera_de_qr(self):
+        """WhatsApp cerro la sesion (o se desvinculo desde el telefono). El bucle que mantiene fresco el QR
+        habia terminado cuando la sesion se inicio, asi que se vuelve a lanzar; sin el, el panel seguiria
+        mostrando el QR de antes de la sesion, que ya caduco."""
+        logger.warning("Se perdio la sesion de WhatsApp Web: se vuelve a pedir el QR.")
+        try:
+            os.remove(self.qr_path)
+        except OSError:
+            pass
+        threading.Thread(target=self._esperar_sesion_o_qr, args=(self._detener,), daemon=True).start()
 
     def enviar_mensaje(self, telefono: str, mensaje: str) -> dict:
         if self.driver is None:
@@ -278,49 +313,92 @@ class WhatsAppWebClient:
             if self._chat_list_visible():
                 raise RuntimeError("Ya hay una sesion activa, no se necesita codigo")
 
-            wait = WebDriverWait(self.driver, timeout_segundos)
-
             try:
-                atajo = wait.until(
-                    lambda d: d.find_element(By.CSS_SELECTOR, PHONE_NUMBER_SHORTCUT_SELECTOR)
+                self._escribir_numero(telefono, pais, timeout_segundos)
+                return self._pedir_y_leer_codigo(timeout_segundos)
+            except Exception:
+                # Un intento fallido deja la pagina en la pantalla del numero, con el numero mal escrito y un
+                # aviso de error: se recarga para que el siguiente intento (o el QR) parta de cero.
+                self._recargar_pagina()
+                raise
+
+    def _escribir_numero(self, telefono: str, pais: str, timeout_segundos: int):
+        wait = WebDriverWait(self.driver, timeout_segundos)
+
+        try:
+            atajo = wait.until(
+                lambda d: d.find_element(By.CSS_SELECTOR, PHONE_NUMBER_SHORTCUT_SELECTOR)
+            )
+            self._click(atajo)
+        except TimeoutException:
+            logger.info("Atajo de 'vincular con numero' no visible, se asume que ya se paso esa pantalla.")
+
+        wait.until(
+            lambda d: (d.find_element(By.CSS_SELECTOR, PHONE_NUMBER_INPUT_SELECTOR).get_attribute("value") or "").strip().startswith("+")
+        )
+
+        selector_pais = wait.until(
+            lambda d: d.find_element(By.CSS_SELECTOR, COUNTRY_SELECTOR_BUTTON)
+        )
+        self._click(selector_pais)
+
+        busqueda = wait.until(lambda d: d.find_element(By.CSS_SELECTOR, COUNTRY_SEARCH_INPUT))
+        busqueda.send_keys(pais)
+
+        def _resultado_filtrado(d):
+            el = d.find_element(By.CSS_SELECTOR, COUNTRY_FIRST_RESULT)
+            return el if pais.lower() in el.text.lower() else False
+
+        primer_resultado = wait.until(_resultado_filtrado)
+        self._click(primer_resultado)
+
+        # Al elegir el pais se cierra la lista y la pagina escribe su indicativo en el campo (por ejemplo "+57 ").
+        try:
+            wait.until(lambda d: not d.find_elements(By.CSS_SELECTOR, COUNTRY_SEARCH_INPUT))
+        except TimeoutException:
+            logger.info("La lista de paises no se cerro; se sigue con el indicativo que muestre el campo.")
+        campo = wait.until(lambda d: d.find_element(By.CSS_SELECTOR, PHONE_NUMBER_INPUT_SELECTOR))
+        prefijo = "".join(c for c in (campo.get_attribute("value") or "") if c.isdigit())
+        campo.send_keys(numero_para_el_campo(telefono, prefijo))
+
+    def _pedir_y_leer_codigo(self, timeout_segundos: int) -> str:
+        boton = self.driver.find_element(
+            By.XPATH,
+            "//button[contains(., 'Next') or contains(., 'Siguiente')]"
+        )
+        self._click(boton)
+
+        def _codigo_o_rechazo(d):
+            celdas = d.find_elements(By.CSS_SELECTOR, LINK_CODE_CELLS_SELECTOR)
+            if celdas:
+                return celdas[0]
+            if self._numero_rechazado():
+                raise RuntimeError(
+                    "WhatsApp no acepto ese numero. Escribelo con el indicativo y solo digitos, "
+                    "por ejemplo 573001234567."
                 )
-                self._click(atajo)
-            except TimeoutException:
-                logger.info("Atajo de 'vincular con numero' no visible, se asume que ya se paso esa pantalla.")
+            return False
 
-            wait.until(
-                lambda d: (d.find_element(By.CSS_SELECTOR, PHONE_NUMBER_INPUT_SELECTOR).get_attribute("value") or "").strip().startswith("+")
-            )
+        celdas = WebDriverWait(self.driver, timeout_segundos).until(_codigo_o_rechazo)
+        crudo = celdas.get_attribute("data-link-code")
+        caracteres = crudo.split(",")
+        codigo = "".join(caracteres)
+        return f"{codigo[:4]}-{codigo[4:]}"
 
-            selector_pais = wait.until(
-                lambda d: d.find_element(By.CSS_SELECTOR, COUNTRY_SELECTOR_BUTTON)
-            )
-            self._click(selector_pais)
+    def _numero_rechazado(self) -> bool:
+        """WhatsApp avisa en la pagina ("A valid phone number is required") cuando no acepta el numero."""
+        try:
+            texto = (self.driver.execute_script("return document.body.innerText") or "").lower()
+        except Exception:
+            return False
+        texto = "".join(c for c in unicodedata.normalize("NFD", texto) if not unicodedata.combining(c))
+        return "valid phone number" in texto or "telefono valido" in texto
 
-            busqueda = wait.until(lambda d: d.find_element(By.CSS_SELECTOR, COUNTRY_SEARCH_INPUT))
-            busqueda.send_keys(pais)
-
-            def _resultado_filtrado(d):
-                el = d.find_element(By.CSS_SELECTOR, COUNTRY_FIRST_RESULT)
-                return el if pais.lower() in el.text.lower() else False
-
-            primer_resultado = wait.until(_resultado_filtrado)
-            self._click(primer_resultado)
-
-            campo = wait.until(lambda d: d.find_element(By.CSS_SELECTOR, PHONE_NUMBER_INPUT_SELECTOR))
-            campo.send_keys(telefono)
-
-            boton = self.driver.find_element(
-                By.XPATH,
-                "//button[contains(., 'Next') or contains(., 'Siguiente')]"
-            )
-            self._click(boton)
-
-            celdas = wait.until(lambda d: d.find_element(By.CSS_SELECTOR, LINK_CODE_CELLS_SELECTOR))
-            crudo = celdas.get_attribute("data-link-code")
-            caracteres = crudo.split(",")
-            codigo = "".join(caracteres)
-            return f"{codigo[:4]}-{codigo[4:]}"
+    def _recargar_pagina(self):
+        try:
+            self.driver.get(WHATSAPP_URL)
+        except Exception:
+            logger.exception("No se pudo recargar WhatsApp Web despues de un intento fallido")
 
     def _click(self, elemento):
         try:
